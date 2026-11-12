@@ -328,9 +328,9 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $userdata[] = $row;
         }
 
-        $title = fullname($user ?? $USER);
-
+        // The report is about $userid, whether or not any keystroke rows were listed.
         $profile = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
+        $title = fullname($profile);
         echo $this->output->render_from_template(
             'tiny_cursive/writing_report',
             [
