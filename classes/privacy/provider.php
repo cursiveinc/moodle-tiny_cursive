@@ -111,6 +111,15 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
             'timecreated' => 'privacy:metadata:database:tiny_cursive_notice_text:timecreated',
         ], 'privacy:metadata:database:tiny_cursive_notice_text');
 
+        $collection->add_database_table('tiny_cursive_attestation', [
+            'userid' => 'privacy:metadata:database:tiny_cursive_attestation:userid',
+            'attestationid' => 'privacy:metadata:database:tiny_cursive_attestation:attestationid',
+            'verifyurl' => 'privacy:metadata:database:tiny_cursive_attestation:verifyurl',
+            'kid' => 'privacy:metadata:database:tiny_cursive_attestation:kid',
+            'metadata' => 'privacy:metadata:database:tiny_cursive_attestation:metadata',
+            'timecreated' => 'privacy:metadata:database:tiny_cursive_attestation:timecreated',
+        ], 'privacy:metadata:database:tiny_cursive_attestation');
+
         $collection->add_user_preference(notice::PREFERENCE, 'privacy:metadata:preference:tiny_cursive_noticeversion');
         $collection->add_user_preference('tiny_cursive_showguidance', 'privacy:metadata:preference:tiny_cursive_showguidance');
 
@@ -123,6 +132,12 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
             'plugin_version' => 'privacy:metadata:external:pluginversion',
             'moodle_version' => 'privacy:metadata:external:moodleversion',
         ], 'privacy:metadata:database:tiny_cursive');
+
+        // The verification site named in an uploaded PDF (by default cursivetechnology.com) is asked
+        // to confirm a public attestation; only the attestation id read from the PDF is sent.
+        $collection->add_external_location_link('cursive_verification_site', [
+            'attestationid' => 'privacy:metadata:external:attestationid',
+        ], 'privacy:metadata:database:tiny_cursive_attestation');
 
         return $collection;
     }
@@ -157,6 +172,13 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
                  WHERE n.userid = :userid";
         $contextlist->add_from_sql($sql, ['contextsystem' => CONTEXT_SYSTEM, 'userid' => $userid]);
 
+        // Attestations read from uploaded PDFs live in the module context of the assignment.
+        $sql = "SELECT c.id
+                  FROM {tiny_cursive_attestation} a
+                  JOIN {context} c ON c.contextlevel = :contextmodule AND c.instanceid = a.cmid
+                 WHERE a.userid = :userid";
+        $contextlist->add_from_sql($sql, ['contextmodule' => CONTEXT_MODULE, 'userid' => $userid]);
+
         return $contextlist;
     }
 
@@ -181,6 +203,12 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
 
         $sql = "SELECT userid
                   FROM {tiny_cursive_files}
+                 WHERE cmid = :cmid";
+
+        $userlist->add_from_sql('userid', $sql, $params);
+
+        $sql = "SELECT userid
+                  FROM {tiny_cursive_attestation}
                  WHERE cmid = :cmid";
 
         $userlist->add_from_sql('userid', $sql, $params);
@@ -235,6 +263,49 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
         if (in_array($systemcontext->id, $contextlist->get_contextids())) {
             self::export_notice_acknowledgements((int) $user->id, $systemcontext);
         }
+
+        // Attestations read from the user's uploaded PDFs, per assignment.
+        foreach ($contextlist->get_contexts() as $context) {
+            if ($context instanceof \context_module) {
+                self::export_attestations((int) $user->id, $context);
+            }
+        }
+    }
+
+    /**
+     * Export the attestations read from the user's uploads in one activity.
+     *
+     * @param int $userid
+     * @param context $context The module context.
+     */
+    protected static function export_attestations(int $userid, context $context): void {
+        global $DB;
+
+        $conditions = ['userid' => $userid, 'cmid' => $context->instanceid];
+        $records = $DB->get_records('tiny_cursive_attestation', $conditions, 'timecreated ASC');
+        if (!$records) {
+            return;
+        }
+
+        $data = [];
+        foreach ($records as $record) {
+            $data[] = (object) [
+                'filename' => $record->filename,
+                'attestationid' => $record->attestationid,
+                'verifyurl' => $record->verifyurl,
+                'sharemode' => $record->sharemode,
+                'status' => \tiny_cursive\local\attestation\manager::status_key($record),
+                'kid' => $record->kid,
+                'doctitle' => $record->doctitle,
+                'metadata' => $record->metadata ? json_decode($record->metadata) : null,
+                'timecreated' => transform::datetime($record->timecreated),
+            ];
+        }
+
+        writer::with_context($context)->export_data([
+            get_string('pluginname', 'tiny_cursive'),
+            get_string('privacy:attestations', 'tiny_cursive'),
+        ], (object) ['attestations' => $data]);
     }
 
     /**
@@ -325,6 +396,9 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
         $DB->delete_records('tiny_cursive_files', [
             'cmid' => $context->instanceid,
         ]);
+        if ($context instanceof \context_module) {
+            $DB->delete_records('tiny_cursive_attestation', ['cmid' => $context->instanceid]);
+        }
     }
 
     /**
@@ -365,6 +439,7 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
 
         $DB->delete_records_select('tiny_cursive_comments', "cmid = :cmid AND userid {$useridsql}", $params);
         $DB->delete_records_select('tiny_cursive_files', "cmid = :cmid AND userid {$useridsql}", $params);
+        $DB->delete_records_select('tiny_cursive_attestation', "cmid = :cmid AND userid {$useridsql}", $params);
     }
 
     /**
@@ -405,6 +480,19 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
         // Delete from tiny_cursive_files, tiny_cursive_comments using the context and user.
         $DB->delete_records_select('tiny_cursive_files', "userid = :userid AND cmid {$contextsql}", $contextparams);
         $DB->delete_records_select('tiny_cursive_comments', "userid = :userid AND cmid {$contextsql}", $contextparams);
+
+        // Attestations are keyed by course module id, so map the approved module contexts to their cmids.
+        $cmids = [];
+        foreach ($contextlist->get_contexts() as $context) {
+            if ($context instanceof \context_module) {
+                $cmids[] = (int) $context->instanceid;
+            }
+        }
+        if ($cmids) {
+            [$cmsql, $cmparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED);
+            $cmparams['userid'] = $user->id;
+            $DB->delete_records_select('tiny_cursive_attestation', "userid = :userid AND cmid {$cmsql}", $cmparams);
+        }
     }
 
     /**

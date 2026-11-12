@@ -213,6 +213,37 @@ class observers {
     }
 
     /**
+     * A file submission was saved in an assignment: record any Cursive attestation its PDFs carry.
+     *
+     * The event lists every file now in the submission, so files that were removed drop their
+     * attestations. Scanning must never break the student's submit, so any failure is only logged.
+     * Type-hinted against \core\event\base so this file never references assignsubmission_file.
+     *
+     * @param \core\event\base $event \assignsubmission_file\event\assessable_uploaded
+     * @return void
+     */
+    public static function file_submission_uploaded(\core\event\base $event): void {
+        $data = $event->get_data();
+        $hashes = $data['other']['pathnamehashes'] ?? null;
+        if (!is_array($hashes) || empty($data['contextinstanceid']) || empty($data['objectid'])) {
+            return;
+        }
+        // A grader uploading on a student's behalf names the student as the related user.
+        $userid = (int) ($data['relateduserid'] ?? $data['userid']);
+        try {
+            \tiny_cursive\local\attestation\manager::scan_submission(
+                (int) $data['contextinstanceid'],
+                (int) $data['courseid'],
+                (int) $data['objectid'],
+                $userid,
+                $hashes
+            );
+        } catch (\Throwable $e) {
+            debugging('tiny_cursive: attestation scan failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
+        }
+    }
+
+    /**
      * Reset tracking data.
      *
      * @param \core\event\course_reset_ended $event
@@ -225,6 +256,8 @@ class observers {
         // Get the course ID from the event data.
         $data     = (object) $event->get_data();
         $courseid = $data->courseid;
+
+        \tiny_cursive\local\attestation\manager::delete_for_course((int) $courseid);
 
         // Retrieve all file records related to the course.
         $fileids  = $DB->get_records('tiny_cursive_files', ['courseid' => $courseid], '', 'id, filename');

@@ -60,6 +60,13 @@ $observers = [
         'priority' => 9999,
     ],
     [
+        // A file submission was saved in an assignment: read any Cursive attestation its PDFs carry.
+        'eventname' => '\assignsubmission_file\event\assessable_uploaded',
+        'callback' => '\tiny_cursive\observers::file_submission_uploaded',
+        'internal' => true,
+        'priority' => 9999,
+    ],
+    [
         'eventname' => '\core\event\course_reset_ended',
         'callback' => '\tiny_cursive\observers::reset_tracking_data',
         'internal' => true,

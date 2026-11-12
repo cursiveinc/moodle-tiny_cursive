@@ -1,0 +1,65 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template tiny_cursive/attestation_section
+
+    The Cursive attestations read from the PDFs a user uploaded, as a section of the analytics
+    modal. Each one links to its verification page; the lookup status is given in words next to
+    the link, never by colour alone. Rendered inside the tabledata context of the analytics templates.
+
+    Context variables required for this template:
+    * attestations - array of rows, each with verifyurl, filename, statustext, status and optionally
+      typedverifiedpct and doctitle.
+
+    Example context (json):
+    {
+        "attestations": [
+            {
+                "verifyurl": "https://cursivetechnology.com/verify/0f1e2d3c-4b5a-4968-8776-655443322110",
+                "filename": "Essay - Cursive Authorship Review.pdf",
+                "status": "verified",
+                "statustext": "Verified",
+                "typedverifiedpct": 87,
+                "doctitle": "Essay draft"
+            }
+        ]
+    }
+}}
+<section class="tiny_cursive-attestation-section px-3 py-2" data-region="tiny_cursive-attestations" aria-labelledby="tiny_cursive-attestation-heading-{{userid}}">
+    <h4 class="h6 mb-1" id="tiny_cursive-attestation-heading-{{userid}}">{{#str}}attestation_heading, tiny_cursive{{/str}}</h4>
+    <p class="small text-muted mb-2">{{#str}}attestation_desc, tiny_cursive{{/str}}</p>
+    <ul class="list-unstyled tiny_cursive-attestations mb-0">
+    {{#attestations}}
+        <li class="tiny_cursive-attestation" data-status="{{status}}">
+            <a href="{{verifyurl}}" target="_blank" rel="noopener noreferrer" class="tiny_cursive-attestation-link">
+                <span class="tiny_cursive-attestation-label">{{#str}}attestation_badge, tiny_cursive{{/str}}</span>
+                <span class="tiny_cursive-attestation-status">({{statustext}})</span>
+                <span class="sr-only">{{#str}}opensinnewwindow, core{{/str}}</span>
+            </a>
+            <span class="tiny_cursive-attestation-file small text-muted ml-1">
+                {{filename}}{{#doctitle}} &middot; {{doctitle}}{{/doctitle}}{{#typedverifiedpct}} &middot; {{#str}}attestation_typedverified, tiny_cursive, {{typedverifiedpct}}{{/str}}{{/typedverifiedpct}}
+            </span>
+            {{#hasmetrics}}
+            <span class="tiny_cursive-attestation-metrics d-block small">{{metricsummary}}</span>
+            {{/hasmetrics}}
+            {{#kid}}
+            <span class="tiny_cursive-attestation-key d-block small" data-keystatus="{{keystatus}}">{{#str}}attestation_key_label, tiny_cursive, {{kid}}{{/str}}{{#keynote}} &middot; {{keynote}}{{/keynote}}</span>
+            {{/kid}}
+        </li>
+    {{/attestations}}
+    </ul>
+</section>

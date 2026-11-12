@@ -294,6 +294,43 @@ function xmldb_tiny_cursive_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100602, 'tiny', 'cursive');
     }
 
+    if ($oldversion < 2026111100) {
+        // Define table tiny_cursive_attestation: Cursive attestations read from uploaded PDFs.
+        $table = new xmldb_table('tiny_cursive_attestation');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('courseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('cmid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('modulename', XMLDB_TYPE_CHAR, '50', null, XMLDB_NOTNULL, null, 'assign');
+        $table->add_field('resourceid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('fileid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('contenthash', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('filename', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+        $table->add_field('attestationid', XMLDB_TYPE_CHAR, '36', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('verifyurl', XMLDB_TYPE_CHAR, '1333', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('sharemode', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'secure');
+        $table->add_field('source', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'link');
+        $table->add_field('status', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('kid', XMLDB_TYPE_CHAR, '16', null, null, null, null);
+        $table->add_field('doctitle', XMLDB_TYPE_CHAR, '255', null, null, null, null);
+        $table->add_field('metadata', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $table->add_index('idx_attest_cm_user', XMLDB_INDEX_NOTUNIQUE, ['cmid', 'userid']);
+        $table->add_index('idx_attest_file', XMLDB_INDEX_UNIQUE, ['cmid', 'userid', 'contenthash', 'attestationid']);
+        $table->add_index('idx_attest_courseid', XMLDB_INDEX_NOTUNIQUE, ['courseid']);
+        $table->add_index('idx_attest_kid', XMLDB_INDEX_NOTUNIQUE, ['kid']);
+
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Cursive savepoint reached.
+        upgrade_plugin_savepoint(true, 2026111100, 'tiny', 'cursive');
+    }
+
     // Do not queue the telemetry task under PHPUnit: it makes an outbound HTTP
     // call that fails in the test environment and leaks its adhoc task lock,
     // aborting phpunit_util::install_site().

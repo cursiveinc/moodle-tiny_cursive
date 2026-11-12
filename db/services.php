@@ -278,6 +278,14 @@ $functions = [
         'ajax' => true,
         'capabilities' => '',
     ],
+    'tiny_cursive_get_file_attestations' => [
+        'classname' => 'tiny_cursive\external\get_file_attestations',
+        'methodname' => 'execute',
+        'description' => 'List the Cursive attestations read from files uploaded to an assignment',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'tiny/cursive:view',
+    ],
 ];
 
 // We define the services to install as pre-build services.

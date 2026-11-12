@@ -802,6 +802,13 @@ class cursive_json_func_data extends external_api {
         $data['resubmit'] = constants::is_resubmitable($data, $data['file_id'] ?? null);
         $data['file_id'] = $data['file_id'] ?? null;
         $data['cmid'] = $params['cmid'];
+        // Attestations read from the PDFs this user uploaded, shown in the analytics modal.
+        $data['attestations'] = \tiny_cursive\local\attestation\manager::for_payload(
+            (int) $params['cmid'],
+            (int) $params['id']
+        );
+        $data['hasattestations'] = !empty($data['attestations']);
+        $data = \tiny_cursive\local\attestation\manager::apply_to_payload($data);
         $usercomment = [];
         if ($recs) {
             foreach ($recs as $key => $rec) {

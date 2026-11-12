@@ -123,5 +123,38 @@
         <INDEX NAME="idx_notice_text_hash" UNIQUE="true" FIELDS="noticetexthash"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="tiny_cursive_attestation" COMMENT="Cursive authorship attestations read from PDFs uploaded as assignment submissions, one row per activity, user, file and attestation.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="Owner of the submission the file belongs to."/>
+        <FIELD NAME="courseid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Course of the activity."/>
+        <FIELD NAME="cmid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Course module the file was submitted to."/>
+        <FIELD NAME="modulename" TYPE="char" LENGTH="50" NOTNULL="true" DEFAULT="assign" SEQUENCE="false" COMMENT="Module type of the activity."/>
+        <FIELD NAME="resourceid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Submission id within the module."/>
+        <FIELD NAME="fileid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="files.id of the PDF when it was last seen."/>
+        <FIELD NAME="contenthash" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="SHA-1 content hash of the PDF."/>
+        <FIELD NAME="filename" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Name of the uploaded PDF."/>
+        <FIELD NAME="attestationid" TYPE="char" LENGTH="36" NOTNULL="true" SEQUENCE="false" COMMENT="Attestation uuid on the verification site."/>
+        <FIELD NAME="verifyurl" TYPE="char" LENGTH="1333" NOTNULL="true" SEQUENCE="false" COMMENT="Verification page link as read from the PDF."/>
+        <FIELD NAME="sharemode" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="secure" SEQUENCE="false" COMMENT="public or secure."/>
+        <FIELD NAME="source" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="link" SEQUENCE="false" COMMENT="Where in the PDF the attestation was read from: link or xmp."/>
+        <FIELD NAME="status" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Lookup status; see tiny_cursive\local\attestation\manager::STATUS_*."/>
+        <FIELD NAME="kid" TYPE="char" LENGTH="16" NOTNULL="false" SEQUENCE="false" COMMENT="Fingerprint of the signing key, when the verification site or the PDF disclosed it."/>
+        <FIELD NAME="doctitle" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="Document title the verification site reported."/>
+        <FIELD NAME="metadata" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON summary the verification site returned."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the PDF was first read."/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the row last changed."/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="idx_attest_cm_user" UNIQUE="false" FIELDS="cmid, userid"/>
+        <INDEX NAME="idx_attest_file" UNIQUE="true" FIELDS="cmid, userid, contenthash, attestationid"/>
+        <INDEX NAME="idx_attest_courseid" UNIQUE="false" FIELDS="courseid"/>
+        <INDEX NAME="idx_attest_kid" UNIQUE="false" FIELDS="kid"/>
+      </INDEXES>
+    </TABLE>
   </TABLES>
 </XMLDB>

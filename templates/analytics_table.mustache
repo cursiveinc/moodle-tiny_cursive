@@ -184,12 +184,16 @@
                 </div>
             </div>
             </th>
-            <td>{{tabledata.backspace_percent}}%</td>
+            <td>{{#tabledata.attestationsource}}&mdash;{{/tabledata.attestationsource}}{{^tabledata.attestationsource}}{{tabledata.backspace_percent}}%{{/tabledata.attestationsource}}</td>
         </tr>
     </tbody>
     {{/tabledata.total_time_seconds}}
 </table>
 </div>
+{{#tabledata.attestationsource}}
+<p class="small text-muted px-3 mb-1" data-region="tiny_cursive-attestation-source">{{#str}}attestation_source_note, tiny_cursive, {{tabledata.attestationsourcefile}}{{/str}}</p>
+{{/tabledata.attestationsource}}
+{{#tabledata}}{{#hasattestations}}{{> tiny_cursive/attestation_section }}{{/hasattestations}}{{/tabledata}}
 {{^tabledata.total_time_seconds}}
     <p class="bg-light tiny_cursive_nopayload">
         {{#str}}nopaylod, tiny_cursive {{/str}}</p>

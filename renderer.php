@@ -234,6 +234,11 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             'options' => $courseoptions,
         ];
 
+        // Signing keys behind the student's PDF uploads. Only someone other than the student
+        // (a grader or admin) is told whether a key has turned up under other accounts.
+        $isgrader = is_siteadmin($USER->id) || (int) $USER->id !== (int) $userid;
+        $keyhistory = \tiny_cursive\local\attestation\manager::key_history((int) $userid, (int) $courseid, $isgrader);
+
         $totalcount = $users['count'];
         $data       = $users['data'];
 
@@ -340,6 +345,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
                 'total_sub'  => $totalcount,
                 'lastupdate' => $lastupdate ? userdate($lastupdate, get_string('strftimedate', 'langconfig')) : "- -",
                 'profile_pic' => $this->output->user_picture($profile, ['size' => 100, 'link' => true]),
+                'keyhistory' => $keyhistory,
             ],
         );
 

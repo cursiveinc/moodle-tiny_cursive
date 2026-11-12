@@ -11,6 +11,33 @@
     --tiny-cursive-danger: #c5221f;
 }
 
+/* Links to the Cursive verification page read from an uploaded PDF (grading table and grader). */
+.tiny_cursive-attestation {
+    margin-top: 0.25rem;
+    line-height: 1.4;
+}
+
+.tiny_cursive-attestation-link {
+    display: inline-block;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--tiny-cursive-action);
+    border-radius: 1rem;
+    color: var(--tiny-cursive-action);
+    text-decoration: underline;
+    white-space: nowrap;
+}
+
+.tiny_cursive-attestation-link:hover,
+.tiny_cursive-attestation-link:focus {
+    color: var(--tiny-cursive-text-dark);
+    border-color: var(--tiny-cursive-text-dark);
+}
+
+.tiny_cursive-attestation-file {
+    display: inline-block;
+    overflow-wrap: anywhere;
+}
+
 #page-mod-lesson-view .tiny_cursive-replay-button .tiny_cursive-replay-left {
     padding: 4px 14px;
 }

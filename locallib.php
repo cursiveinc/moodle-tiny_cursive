@@ -325,6 +325,11 @@ function tiny_cursive_get_user_submissions_data($userid, $modulename, $cmid, $co
         }
     }
 
+    // Attestations read from the PDFs this user uploaded, shown in the analytics modal.
+    $data['attestations'] = \tiny_cursive\local\attestation\manager::for_payload((int) $cmid, (int) $userid);
+    $data['hasattestations'] = !empty($data['attestations']);
+    $data = \tiny_cursive\local\attestation\manager::apply_to_payload($data);
+
     $response = [
         'res' => $data,
     ];
