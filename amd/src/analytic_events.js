@@ -225,9 +225,10 @@ export default class AnalyticEvents {
             }
             const tab = this;
             if (!fileid) {
+                // No keystroke capture (for example a PDF-only upload): there is nothing to diff.
                 $('#content' + userid).html(nodata);
                 announceNear(tab, self.nopayloadText);
-                throw new Error('Missing file id or Difference Content not received yet');
+                return;
             }
             getContent([{
                 methodname: 'tiny_cursive_get_writing_differences',

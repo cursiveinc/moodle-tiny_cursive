@@ -888,4 +888,91 @@ class manager {
         global $DB;
         $DB->delete_records(self::TABLE, ['courseid' => $courseid]);
     }
+
+    /**
+     * Remove every row of an activity (activity deleted).
+     *
+     * @param int $cmid
+     */
+    public static function delete_for_cm(int $cmid): void {
+        global $DB;
+        $DB->delete_records(self::TABLE, ['cmid' => $cmid]);
+    }
+
+    /**
+     * PDF uploads for the course activity report, one entry per student and activity.
+     *
+     * The report's Analytics modal is scoped to a student in an activity (the same payload the
+     * grading pages use), so uploads are grouped the same way: the files, the latest upload, how
+     * many were confirmed, and the signing keys with the worst key relation among them.
+     *
+     * @param int $courseid 0 for every course.
+     * @param int $cmid 0 for every activity.
+     * @param int $userid 0 for every student.
+     * @return stdClass[] Keyed by "userid-cmid", with userid, cmid, courseid, files, latest, count,
+     *         verified, kids, keystatus, keynote and the user name fields.
+     */
+    public static function uploads_for_report(int $courseid = 0, int $cmid = 0, int $userid = 0): array {
+        global $DB;
+
+        $conditions = [];
+        if ($courseid) {
+            $conditions['courseid'] = $courseid;
+        }
+        if ($cmid) {
+            $conditions['cmid'] = $cmid;
+        }
+        if ($userid) {
+            $conditions['userid'] = $userid;
+        }
+        $records = self::annotate_keys($DB->get_records(self::TABLE, $conditions, 'userid ASC, cmid ASC, timecreated DESC'));
+        if (!$records) {
+            return [];
+        }
+
+        $userids = array_values(array_unique(array_map(fn($r) => (int) $r->userid, $records)));
+        $fields = \core_user\fields::for_name()->get_sql('u', false);
+        [$insql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+        $users = $DB->get_records_sql("SELECT u.id, u.email{$fields->selects} FROM {user} u WHERE u.id {$insql}", $params);
+
+        $rank = ['shared' => 3, 'new' => 2, 'same' => 1, 'first' => 0];
+        $groups = [];
+        foreach ($records as $record) {
+            $key = $record->userid . '-' . $record->cmid;
+            if (!isset($groups[$key])) {
+                $user = $users[$record->userid] ?? null;
+                $groups[$key] = (object) [
+                    'userid' => (int) $record->userid,
+                    'cmid' => (int) $record->cmid,
+                    'courseid' => (int) $record->courseid,
+                    'user' => $user,
+                    'files' => [],
+                    'latest' => 0,
+                    'count' => 0,
+                    'verified' => 0,
+                    'kids' => [],
+                    'keystatus' => null,
+                    'keynote' => null,
+                ];
+            }
+            $group = $groups[$key];
+            $group->files[] = $record->filename;
+            $group->latest = max($group->latest, (int) $record->timecreated, (int) $record->timemodified);
+            $group->count++;
+            if ((int) $record->status === self::STATUS_VERIFIED) {
+                $group->verified++;
+            }
+            if (!empty($record->kid) && !in_array($record->kid, $group->kids, true)) {
+                $group->kids[] = $record->kid;
+            }
+            if ($record->keystatus !== null) {
+                $worse = $group->keystatus === null || $rank[$record->keystatus] > $rank[$group->keystatus];
+                if ($worse) {
+                    $group->keystatus = $record->keystatus;
+                    $group->keynote = self::to_external($record)['keynote'];
+                }
+            }
+        }
+        return $groups;
+    }
 }

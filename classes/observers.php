@@ -244,6 +244,16 @@ class observers {
     }
 
     /**
+     * An activity was deleted: remove the attestations read from files submitted to it.
+     *
+     * @param \core\event\course_module_deleted $event
+     * @return void
+     */
+    public static function course_module_deleted(\core\event\course_module_deleted $event): void {
+        \tiny_cursive\local\attestation\manager::delete_for_cm((int) $event->objectid);
+    }
+
+    /**
      * Reset tracking data.
      *
      * @param \core\event\course_reset_ended $event

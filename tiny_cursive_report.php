@@ -184,12 +184,18 @@ if ($formdata = $mform->get_data()) {
         $page,
         $limit
     );
-    echo $renderer->timer_report($users, $courseid, $page, $limit, $url);
+    $uploads = \tiny_cursive\local\attestation\manager::uploads_for_report(
+        (int) $formdata->courseid,
+        (int) $formdata->moduleid,
+        (int) $formdata->userid
+    );
+    echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads);
     $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $formdata->userid);
     $chart->render($xaxis, $yaxis);
 } else {
     $users = tiny_cursive_get_user_attempts_data($userid, $courseid, $moduleid, $orderby, $page, $limit);
-    echo $renderer->timer_report($users, $courseid, $page, $limit, $url);
+    $uploads = \tiny_cursive\local\attestation\manager::uploads_for_report((int) $courseid, (int) $moduleid, (int) $userid);
+    echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads);
     $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $userid);
     $chart->render($xaxis, $yaxis);
 }

@@ -129,6 +129,40 @@ export const init = (page, hasApiKey, csvOption) => {
 
         });
 
+        // PDF uploads: one control per student and activity, fed by the per-student payload the
+        // grading pages use (keystroke analytics if any, plus the attestations read from the PDFs).
+        $(".analytic-modal-upload").each(function() {
+            const mid = $(this).data("id");
+            const cmid = $(this).data("cmid");
+            const userid = $(this).data("userid");
+            const context = {userid: mid, apikey: hasApiKey};
+
+            AJAX.call([{
+                methodname: 'tiny_cursive_user_list_submission_stats',
+                args: {id: userid, modulename: 'assign', cmid: cmid},
+            }])[0].done(response => {
+                const data = JSON.parse(response).res || {};
+                const filepath = data.filename || '';
+
+                if (!hasApiKey) {
+                    $(this).html(replayButton(mid));
+                } else {
+                    $(this).html(analyticButton(data.effort_ratio, mid));
+                }
+
+                context.formattime = myEvents.formatedTime(data);
+                context.tabledata = data;
+
+                const authIcon = myEvents.authorshipStatus(data.user_agent, data.first_file, data.score, scoreSetting);
+                myEvents.createModal(mid, context, '', replayInstances, authIcon);
+                myEvents.analytics(mid, templates, context, '', replayInstances, authIcon);
+                myEvents.checkDiff(mid, data.file_id, '', replayInstances, filepath);
+                myEvents.replyWriting(mid, filepath, '', replayInstances);
+            }).fail(error => {
+                window.console.error(error);
+                $(this).html($('<span>').addClass('text-danger').attr('role', 'status').text(unavailableText));
+            });
+        });
 
         $('.download-btn').on('click', async function(e) {
             e.preventDefault();

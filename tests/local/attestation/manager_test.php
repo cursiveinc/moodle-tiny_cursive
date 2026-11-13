@@ -568,6 +568,51 @@ final class manager_test extends advanced_testcase {
     }
 
     /**
+     * The course report groups uploads by student and activity, with the worst key relation on top.
+     */
+    public function test_uploads_for_report(): void {
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        // An activity with no uploads, in a course where Cursive is off so no form hook runs.
+        $othercourse = $this->getDataGenerator()->create_course();
+        $assign2 = $this->getDataGenerator()->create_module('assign', ['course' => $othercourse->id]);
+        $keya = '05af2af2cea72999';
+
+        $this->record_with_key((int) $this->student->id, self::FIXTURE_ID, $keya, 'a1');
+        $this->record_with_key((int) $this->student->id, '93716a4e-7f41-4a60-91e6-9b2b5c16a6cc', $keya, 'a2');
+        $this->record_with_key((int) $other->id, '11111111-2222-4333-8444-555555555555', $keya, 'o1');
+        $this->record_secure(); // Same student and activity, key not known yet.
+
+        $groups = manager::uploads_for_report((int) $this->course->id);
+        $this->assertCount(2, $groups);
+        $mine = $groups[$this->student->id . '-' . $this->assign->cmid];
+        $this->assertSame(3, $mine->count);
+        $this->assertSame(0, $mine->verified);
+        $this->assertEqualsCanonicalizing(['review.pdf', 'a2.pdf', 'a1.pdf'], $mine->files);
+        $this->assertSame([$keya], $mine->kids);
+        $this->assertSame('shared', $mine->keystatus);
+        $this->assertStringContainsString('1 other account', $mine->keynote);
+        $this->assertSame(fullname($this->student), fullname($mine->user));
+
+        $this->assertCount(1, manager::uploads_for_report((int) $this->course->id, 0, (int) $other->id));
+        $this->assertCount(0, manager::uploads_for_report((int) $othercourse->id, (int) $assign2->cmid));
+        $this->assertSame([], manager::uploads_for_report((int) $this->course->id + 1));
+    }
+
+    /**
+     * Deleting the activity removes its attestation rows.
+     */
+    public function test_deleting_the_activity_removes_attestations(): void {
+        global $DB;
+
+        $this->submit(self::FIXTURE);
+        $this->assertCount(1, $DB->get_records(manager::TABLE));
+
+        course_delete_module($this->assign->cmid);
+
+        $this->assertCount(0, $DB->get_records(manager::TABLE));
+    }
+
+    /**
      * Absolute path of the fixture.
      *
      * @return string

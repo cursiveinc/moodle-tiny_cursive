@@ -35,12 +35,13 @@ class tiny_cursive_renderer extends plugin_renderer_base {
      * @param int $page Current page number for pagination
      * @param int $limit Number of records per page
      * @param string $baseurl Base URL for pagination links
+     * @param array $uploads PDF uploads grouped by student and activity, from manager::uploads_for_report().
      * @return void
      * @throws coding_exception
      * @throws dml_exception
      * @throws moodle_exception
      */
-    public function timer_report($users, $courseid, $page = 0, $limit = 5, $baseurl = '') {
+    public function timer_report($users, $courseid, $page = 0, $limit = 5, $baseurl = '', array $uploads = []) {
         global $CFG;
         require_once($CFG->dirroot . "/lib/editor/tiny/plugins/cursive/lib.php");
 
@@ -146,8 +147,43 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $userdata[] = $row;
         }
 
+        // PDF uploads, one row per student and activity. Their ids live in their own namespace
+        // ("pdf{user}c{cm}") so a student with both a capture and an upload in one activity never
+        // shares a modal id with the capture row, and their modal is fed by the per-student payload.
+        $uploadrows = [];
+        foreach ($uploads as $upload) {
+            $cm = $cms[$upload->cmid] ?? null;
+            if (!$cm || !$upload->user) {
+                continue;
+            }
+            $key = "CUR{$courseid}{$cm->id}";
+            if (isset($configs[$key]) && !(int)$configs[$key]) {
+                continue;
+            }
+            $uploadrows[] = [
+                'username'   => fullname($upload->user),
+                'email'      => $upload->user->email,
+                'modulename' => $cm->name,
+                'files'      => implode(', ', $upload->files),
+                'timestamp'  => userdate($upload->latest, get_string('strftimedaydatetime', 'langconfig')),
+                'status'     => get_string('report_uploads_confirmed', 'tiny_cursive', (object) [
+                    'verified' => $upload->verified,
+                    'count' => $upload->count,
+                ]),
+                'keys'       => implode(', ', $upload->kids),
+                'keynote'    => $upload->keynote,
+                'analytics'  => html_writer::div($placeholder, 'analytic-modal-upload', [
+                    'data-cmid'   => $upload->cmid,
+                    'data-userid' => $upload->userid,
+                    'data-id'     => "pdf{$upload->userid}c{$upload->cmid}",
+                ]),
+            ];
+        }
+
         echo $this->output->render_from_template('tiny_cursive/writing_activity_report', [
             'userdata' => $userdata,
+            'uploads' => $uploadrows,
+            'hasuploads' => !empty($uploadrows),
         ]);
         echo $this->output->paging_bar($totalcount, $page, $limit, $baseurl);
     }

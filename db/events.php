@@ -67,6 +67,13 @@ $observers = [
         'priority' => 9999,
     ],
     [
+        // An activity was deleted: its attestation rows go with it.
+        'eventname' => '\core\event\course_module_deleted',
+        'callback' => '\tiny_cursive\observers::course_module_deleted',
+        'internal' => true,
+        'priority' => 9999,
+    ],
+    [
         'eventname' => '\core\event\course_reset_ended',
         'callback' => '\tiny_cursive\observers::reset_tracking_data',
         'internal' => true,

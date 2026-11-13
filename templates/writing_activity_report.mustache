@@ -76,5 +76,44 @@ Example context (json):
                 </tbody>
             </table>
         </div>
+        {{#hasuploads}}
+        <div class="tiny_cursive-report-uploads p-3" data-region="tiny_cursive-report-uploads">
+            <h3 class="h5 mb-1">{{#str}}report_uploads_heading, tiny_cursive{{/str}}</h3>
+            <p class="text-muted small mb-2">{{#str}}report_uploads_desc, tiny_cursive{{/str}}</p>
+            <div class="table-responsive">
+                <table class="tiny_cursive-writing-report-table table">
+                    <caption class="sr-only visually-hidden">{{#str}}report_uploads_heading, tiny_cursive{{/str}}</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{#str}}fullname, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}email, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}module_name, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}report_uploads_files, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}report_uploads_latest, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}report_uploads_status, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}report_uploads_key, tiny_cursive{{/str}}</th>
+                            <th scope="col">{{#str}}analytics, tiny_cursive{{/str}}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#uploads}}
+                        <tr class="tiny_cursive-writing-report-table-row">
+                            <td>{{username}}</td>
+                            <td>{{email}}</td>
+                            <td>{{modulename}}</td>
+                            <td>{{files}}</td>
+                            <td>{{timestamp}}</td>
+                            <td>{{status}}</td>
+                            <td>{{#keys}}<code>{{keys}}</code>{{/keys}}{{^keys}}&mdash;{{/keys}}{{#keynote}}<span class="d-block small text-muted">{{keynote}}</span>{{/keynote}}</td>
+                            <td>
+                                {{{analytics}}}
+                            </td>
+                        </tr>
+                        {{/uploads}}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {{/hasuploads}}
     </div>
 </div>
