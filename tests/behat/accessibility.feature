@@ -26,6 +26,17 @@ Feature: Cursive surfaces meet accessibility standards
     And the following Cursive submissions exist:
       | user     | module | activity    |
       | student1 | assign | Test assign |
+    And the following "users" exist:
+      | username | firstname | lastname | email                |
+      | student2 | Student   | Two      | student2@example.com |
+    And the following "course enrolments" exist:
+      | user     | course | role    |
+      | student2 | C1     | student |
+    And the following Cursive PDF attestations exist:
+      | user     | module | activity    | kid              | status   | filename                              |
+      | student1 | assign | Test assign | 05af2af2cea72999 | verified | Essay - Cursive Authorship Review.pdf |
+      | student1 | assign | Test assign | 05af2af2cea72999 | pending  | Draft - Cursive Authorship Review.pdf |
+      | student2 | assign | Test assign | 05af2af2cea72999 | verified | Essay - Cursive Authorship Review.pdf |
 
   Scenario: Assignment submission editor with the capture indicator open
     Given I am on the "Test assign" "assign activity" page logged in as student1
@@ -43,6 +54,7 @@ Feature: Cursive surfaces meet accessibility standards
     And I wait until "button[id^='analytics']" "css_element" exists
     When I click on "button[id^='analytics']" "css_element"
     And I wait until ".modal.show table" "css_element" exists
+    And I wait until ".modal.show [data-region='tiny_cursive-attestations']" "css_element" exists
     # The modal is scanned as a region: the grading table around it is core mod_assign markup.
     Then the ".modal.show" "css_element" should meet accessibility standards
     And the ".modal.show" "css_element" should meet accessibility standards with "best-practice" extra tests
@@ -55,14 +67,29 @@ Feature: Cursive surfaces meet accessibility standards
     Then the ".modal.show" "css_element" should meet accessibility standards
     And the ".modal.show" "css_element" should meet accessibility standards with "best-practice" extra tests
 
+  Scenario: Analytics modal for a student whose only Cursive data is uploaded PDFs
+    Given I am on the "Test assign" "tiny_cursive > Grading" page logged in as teacher1
+    And I wait until "button[id^='analytics']" "css_element" exists
+    When I click on "//tr[contains(., 'Student Two')]//button[starts-with(@id, 'analytics')]" "xpath_element"
+    And I wait until ".modal.show [data-region='tiny_cursive-attestations']" "css_element" exists
+    # The table is filled from the PDF, with the source note above the attestation list.
+    Then ".modal.show [data-region='tiny_cursive-attestation-source']" "css_element" should exist
+    And the ".modal.show" "css_element" should meet accessibility standards
+    And the ".modal.show" "css_element" should meet accessibility standards with "best-practice" extra tests
+    When I click on "Difference" "button"
+    And I wait until ".modal.show .tiny_cursive_nopayload" "css_element" exists
+    Then the ".modal.show" "css_element" should meet accessibility standards
+
   Scenario: Course writing report
     Given I am on the "C1" "tiny_cursive > Course report" page logged in as teacher1
+    And I wait until "[data-region='tiny_cursive-report-uploads'] button[id^='analytics']" "css_element" exists
     Then the page should meet accessibility standards
     And the page should meet accessibility standards with "best-practice" extra tests
 
   Scenario: Student writing report
     Given I am on the "student1" "tiny_cursive > Writing report" page logged in as teacher1
-    Then the page should meet accessibility standards
+    Then "[data-region='tiny_cursive-key-history'] table" "css_element" should exist
+    And the page should meet accessibility standards
     And the page should meet accessibility standards with "best-practice" extra tests
 
   Scenario: PDF export page and its rendered template
