@@ -487,7 +487,13 @@ export default class CursiveAutosave {
         items.forEach(element => {
             element.addEventListener('click', () => {
                 const content = element.querySelector('.tiny_cursive-item-preview')?.textContent ?? '';
-                editor.insertContent(' ' + content);
+                const escaped = content
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+                editor.insertContent(' ' + escaped);
                 this.closeSavedDropdown();
             });
         });

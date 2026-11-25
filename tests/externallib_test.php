@@ -1143,4 +1143,166 @@ final class externallib_test extends advanced_testcase {
         $this->assertArrayHasKey('apikey_status', $config);
         $this->assertArrayHasKey('canbypasspaste', $config);
     }
+
+    /**
+     * Test write_local_to_json rejects invalid payloads and oversized/markup keys while allowing valid events.
+     */
+    public function test_write_local_to_json_validates_capture_events(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_user();
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->setUser($student);
+
+        // Valid single-character '<' keystroke and Paste/mouseDown events succeed and escape tags in stored JSON.
+        $validevents = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => '<',
+                'keyCode' => 188,
+                'unixTimestamp' => 1700000000000,
+                'rePosition' => 0,
+                'extraUnexpectedProp' => 'strip-me',
+            ],
+            [
+                'event' => 'mouseDown',
+                'key' => null,
+                'unixTimestamp' => 1700000000100,
+                'rePosition' => 1,
+            ],
+            [
+                'event' => 'Paste',
+                'key' => 'v',
+                'unixTimestamp' => 1700000000200,
+                'pastedContent' => '<img src=x>',
+            ],
+            [
+                'event' => 'keyDown',
+                'key' => '👍🏽',
+                'keyCode' => 0,
+                'unixTimestamp' => 1700000000250,
+            ],
+        ]);
+
+        $originaltext = 'Checking replay output: x < y and <img/src=x/on>';
+        $filename = cursive_json_func_data::write_local_to_json(
+            (int) $assign->cmid,
+            '<',
+            188,
+            'keyDown',
+            (int) $assign->cmid,
+            'assign',
+            'id_onlinetext_editor',
+            $validevents,
+            $originaltext
+        );
+
+        $record = $DB->get_record('tiny_cursive_files', ['filename' => $filename], '*', MUST_EXIST);
+        $this->assertStringNotContainsString('<img', $record->content);
+        $this->assertStringNotContainsString('extraUnexpectedProp', $record->content);
+        $decoded = json_decode($record->content, true);
+        $this->assertCount(4, $decoded);
+        $this->assertSame('<', $decoded[0]['key']);
+        $this->assertSame('👍🏽', $decoded[3]['key']);
+        $this->assertArrayNotHasKey('extraUnexpectedProp', $decoded[0]);
+        $this->assertSame($originaltext, $record->original_content);
+
+        // Verify reply JSON and autosave endpoints return content with '<' without failing return validation.
+        $replyresult = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::cursive_get_reply_json_returns(),
+            cursive_json_func_data::cursive_get_reply_json($filename)
+        );
+        $this->assertSame(s($originaltext), $replyresult['original']);
+
+        // Legacy unescaped DB content with literal '<' is also re-encoded safely for PARAM_TEXT return validation.
+        $DB->set_field(
+            'tiny_cursive_files',
+            'content',
+            '[{"event":"Paste","key":"v","unixTimestamp":1700000000200,"pastedContent":"<img src=x>"}]',
+            ['id' => $record->id]
+        );
+        $legacyreply = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::cursive_get_reply_json_returns(),
+            cursive_json_func_data::cursive_get_reply_json($filename)
+        );
+        $this->assertStringNotContainsString('<img', $legacyreply['data']);
+        $this->assertSame('<img src=x>', json_decode($legacyreply['data'], true)[0]['pastedContent']);
+
+        $autosaveresult = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::get_autosave_content_returns(),
+            cursive_json_func_data::get_autosave_content(
+                (int) $assign->cmid,
+                'assign_autosave',
+                (int) $assign->cmid,
+                'id_onlinetext_editor',
+                $student->id,
+                $course->id
+            )
+        );
+        $autosaved = json_decode($autosaveresult, true);
+        $this->assertCount(1, $autosaved);
+        $this->assertSame($originaltext, $autosaved[0]['usercomment']);
+
+        // Verify comment-link endpoints encode '<' safely for PARAM_TEXT return validation.
+        $this->setUser($teacher);
+        $commentlinkjson = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::get_assign_grade_comment_returns(),
+            cursive_json_func_data::get_assign_grade_comment((int) $student->id, 'assign_autosave', (int) $assign->cmid)
+        );
+        $commentlink = json_decode($commentlinkjson, true);
+        $this->assertIsArray($commentlink['usercomment']);
+        $this->assertSame($originaltext, $commentlink['usercomment'][0]['usercomment']);
+        $this->setUser($student);
+
+        // Reject event whose key contains markup / exceeds single char or known key name.
+        $markuppayload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => '<img src=x onerror=alert(1)>',
+                'unixTimestamp' => 1700000000300,
+            ],
+        ]);
+        try {
+            cursive_json_func_data::write_local_to_json(
+                (int) $assign->cmid,
+                'a',
+                65,
+                'keyDown',
+                (int) $assign->cmid,
+                'assign',
+                'id_onlinetext_editor',
+                $markuppayload,
+                'test'
+            );
+            $this->fail('Expected invalid_parameter_exception for markup key.');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('key', $e->getMessage());
+        }
+
+        // Reject event with unknown event name.
+        $badeventpayload = json_encode([
+            [
+                'event' => 'onload',
+                'key' => 'a',
+                'unixTimestamp' => 1700000000400,
+            ],
+        ]);
+        $this->expectException(\invalid_parameter_exception::class);
+        cursive_json_func_data::write_local_to_json(
+            (int) $assign->cmid,
+            'a',
+            65,
+            'keyDown',
+            (int) $assign->cmid,
+            'assign',
+            'id_onlinetext_editor',
+            $badeventpayload,
+            'test'
+        );
+    }
 }

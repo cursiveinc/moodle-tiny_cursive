@@ -2117,25 +2117,6 @@ export default class Replay {
     }
 
     /**
-     * Move playback to the final event.
-     *
-     * @returns {void}
-     */
-    skipToEnd() {
-        if (this.replayInProgress) {
-            this.replayInProgress = false;
-        }
-        let textOutput = "";
-        this.logData.forEach(event => {
-            if (event.event.toLowerCase() === 'keydown') {
-                textOutput = this.applyKey(event.key, textOutput);
-            }
-        });
-        this.outputElement.innerHTML = textOutput.slice(0, -1);
-        this.setScrubberVal(100);
-    }
-
-    /**
      * Move playback to a percentage of the capture duration.
      *
      * @param {number} percentage Target percentage.
@@ -2273,7 +2254,7 @@ export default class Replay {
                 const char = line[i];
                 if (deletionMap[currentPosition]) {
                     html += `<span class="tiny_cursive-deleted-char" style="opacity:
-                        ${deletionMap[currentPosition].opacity};">${deletionMap[currentPosition].chars}</span>`;
+                        ${deletionMap[currentPosition].opacity};">${this.escapeHtml(deletionMap[currentPosition].chars)}</span>`;
                 }
                 const isPasted = pastedMap[currentPosition];
                 const isAi = aiMap[currentPosition];
@@ -2281,17 +2262,17 @@ export default class Replay {
 
                 if (isPasted && isHighlighted) {
                     html += `<span class="tiny_cursive-pasted-char tiny_cursive-highlighted-char" style="opacity:
-                        ${highlightMap[currentPosition].opacity};">${char}</span>`;
+                        ${highlightMap[currentPosition].opacity};">${this.escapeHtml(char)}</span>`;
                 } else if (isAi && isHighlighted) {
                     html += `<span class="tiny_cursive-ai-char tiny_cursive-highlighted-char" style="opacity:
-                        ${highlightMap[currentPosition].opacity};">${char}</span>`;
+                        ${highlightMap[currentPosition].opacity};">${this.escapeHtml(char)}</span>`;
                 } else if (isPasted) {
                     html += `<span class="tiny_cursive-pasted-char">${char === ' ' ? ' ' : this.escapeHtml(char)}</span>`;
                 } else if (isAi) {
                     html += `<span class="tiny_cursive-ai-char">${char === ' ' ? ' ' : this.escapeHtml(char)}</span>`;
                 } else if (isHighlighted) {
                     html += `<span class="tiny_cursive-highlighted-char" style="opacity:
-                        ${highlightMap[currentPosition].opacity};">${char}</span>`;
+                        ${highlightMap[currentPosition].opacity};">${this.escapeHtml(char)}</span>`;
                 } else {
                     html += char === ' ' ? ' ' : this.escapeHtml(char);
                 }
@@ -2317,7 +2298,7 @@ export default class Replay {
             if (cursorPos !== -1) {
                 let deletedWordHTML = '<span class="tiny_cursive-deleted-char" style="opacity: 0.5;">';
                 outOfRangeDeletions.forEach(d => {
-                    deletedWordHTML += d.chars;
+                    deletedWordHTML += this.escapeHtml(d.chars);
                 });
                 deletedWordHTML += '</span>';
                 html = html.substring(0, cursorPos) + deletedWordHTML + html.substring(cursorPos);
@@ -2354,7 +2335,7 @@ export default class Replay {
      * @returns {string} Escaped text.
      */
     escapeHtml(unsafe) {
-        return unsafe
+        return String(unsafe ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')

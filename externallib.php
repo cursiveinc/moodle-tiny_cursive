@@ -460,9 +460,9 @@ class cursive_json_func_data extends external_api {
             $data['resubmit'] = constants::is_resubmitable($data, $filename->file_id);
             $data['file_id'] = $filename->file_id ?? null;
             $data['cmid'] = $params['cmid'];
-            return json_encode(['usercomment' => $usercomment, 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => $usercomment, 'data' => $data]);
         } else {
-            return json_encode(['usercomment' => 'comments', 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => 'comments', 'data' => $data]);
         }
     }
 
@@ -614,9 +614,9 @@ class cursive_json_func_data extends external_api {
                 array_push($usercomment, $rec);
             }
 
-            return json_encode(['usercomment' => $usercomment, 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => $usercomment, 'data' => $data]);
         } else {
-            return json_encode(['usercomment' => 'comments', 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => 'comments', 'data' => $data]);
         }
     }
 
@@ -682,9 +682,9 @@ class cursive_json_func_data extends external_api {
             foreach ($recs as $rec) {
                 array_push($usercomment, $rec);
             }
-            return json_encode($usercomment);
+            return self::json_encode_safe($usercomment);
         } else {
-            return json_encode([['usercomment' => 'comments']]);
+            return self::json_encode_safe([['usercomment' => 'comments']]);
         }
     }
 
@@ -807,9 +807,9 @@ class cursive_json_func_data extends external_api {
             foreach ($recs as $key => $rec) {
                 array_push($usercomment, $rec);
             }
-            return json_encode(['usercomment' => $usercomment, 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => $usercomment, 'data' => $data]);
         } else {
-            return json_encode(['usercomment' => 'comments', 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => 'comments', 'data' => $data]);
         }
     }
 
@@ -873,7 +873,7 @@ class cursive_json_func_data extends external_api {
 
         $rec = tiny_cursive_get_user_submissions_data($params['id'], $params['modulename'], $params['cmid']);
 
-        return json_encode($rec);
+        return self::json_encode_safe($rec);
     }
 
     /**
@@ -1154,12 +1154,17 @@ class cursive_json_func_data extends external_api {
         $where = 'userid = :userid AND resourceid = :resourceid AND cmid = :cmid ' .
             'AND modulename NOT LIKE :modulename';
         $records = $DB->get_records_select('tiny_cursive_comments', $where, $query);
-        $data->comments = json_encode(array_column($records, 'usercomment'));
+        $data->comments = self::json_encode_safe(array_column($records, 'usercomment'));
         if ($content === false) {
             $content = get_string('filenotfoundor', 'tiny_cursive');
+        } else {
+            $decodedcontent = json_decode($content, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decodedcontent)) {
+                $content = self::json_encode_safe($decodedcontent);
+            }
         }
         $data->data = $content;
-        $data->original = $filedata->original_content ?: false;
+        $data->original = $filedata->original_content ? s($filedata->original_content) : false;
         return $data;
     }
 
@@ -1459,7 +1464,7 @@ class cursive_json_func_data extends external_api {
             $data->comments = $comments;
         }
 
-        return ['data' => json_encode($data)];
+        return ['data' => self::json_encode_safe($data)];
     }
 
     /**
@@ -1520,14 +1525,14 @@ class cursive_json_func_data extends external_api {
         return new external_function_parameters(
             [
                 'resourceId' => new external_value(PARAM_INT, 'resourceId', VALUE_DEFAULT, 0),
-                'key' => new external_value(PARAM_TEXT, 'key detail', VALUE_DEFAULT, ""),
+                'key' => new external_value(PARAM_RAW, 'key detail', VALUE_DEFAULT, ""),
                 'keyCode' => new external_value(PARAM_INT, 'key code ', VALUE_DEFAULT, 0),
                 'event' => new external_value(PARAM_TEXT, 'event', VALUE_DEFAULT, 0),
                 'cmid' => new external_value(PARAM_INT, 'cmid', VALUE_DEFAULT, 0),
                 'modulename' => new external_value(PARAM_TEXT, 'Modulename', VALUE_DEFAULT, ""),
                 'editorid' => new external_value(PARAM_TEXT, 'editorid', VALUE_DEFAULT, ""),
-                'json_data' => new external_value(PARAM_TEXT, 'JSON Data', VALUE_DEFAULT, ""),
-                "originalText" => new external_value(PARAM_TEXT, 'original submission Text', VALUE_DEFAULT, ""),
+                'json_data' => new external_value(PARAM_RAW, 'JSON Data', VALUE_DEFAULT, ""),
+                "originalText" => new external_value(PARAM_RAW, 'original submission Text', VALUE_DEFAULT, ""),
             ],
         );
     }
@@ -1588,7 +1593,7 @@ class cursive_json_func_data extends external_api {
 
         $userdata = [];
         if ($params['cmid']) {
-            $cm = $DB->get_record('course_modules', ['id' => $params['cmid']]);
+            $cm = $DB->get_record('course_modules', ['id' => $params['cmid']], '*', MUST_EXIST);
             $courseid = $cm->course;
             $userdata["courseId"] = $courseid;
             $params['courseId'] = $courseid;
@@ -1598,8 +1603,16 @@ class cursive_json_func_data extends external_api {
             self::validate_context($context);
             require_capability('tiny/cursive:write', $context);
         } else {
+            $usercontext = context_user::instance($USER->id);
+            self::validate_context($usercontext);
+            require_capability('tiny/cursive:use', $usercontext);
             $userdata["courseId"] = 0;
         }
+
+        if (!self::is_valid_capture_key($params['key'], true, true)) {
+            throw new invalid_parameter_exception('Invalid capture key parameter.');
+        }
+        $validatedevents = self::validate_and_sanitize_capture_events($params['json_data']);
 
         $userdata["clientId"] = $CFG->wwwroot;
         $userdata["personId"] = $USER->id;
@@ -1637,12 +1650,13 @@ class cursive_json_func_data extends external_api {
 
         if ($inp) {
             $temparray = json_decode($inp->content, true);
-            $jsondata = json_decode($params['json_data'], true);
-            foreach ($jsondata as $value) {
-                $userdata = $value;
-                array_push($temparray, $userdata);
+            if (!is_array($temparray)) {
+                $temparray = [];
             }
-            $inp->content = json_encode($temparray);
+            foreach ($validatedevents as $value) {
+                $temparray[] = $value;
+            }
+            $inp->content = self::json_encode_safe($temparray);
             $inp->original_content = $params['originalText'];
             $inp->uploaded = 0;
             $DB->update_record($table, $inp);
@@ -1656,13 +1670,128 @@ class cursive_json_func_data extends external_api {
             $dataobj->courseid = $courseid;
             $dataobj->timemodified = time();
             $dataobj->filename = $fname;
-            $dataobj->content = $params['json_data'];
+            $dataobj->content = self::json_encode_safe($validatedevents);
             $dataobj->original_content = $params['originalText'];
             $dataobj->questionid = $questionid ?? 0;
             $dataobj->uploaded = 0;
             $DB->insert_record($table, $dataobj);
             return $fname;
         }
+    }
+
+    /**
+     * Validate and strip unexpected fields from captured keystroke JSON events.
+     *
+     * @param string $rawjson JSON-encoded array of capture events.
+     * @return array Validated list of capture event arrays.
+     * @throws invalid_parameter_exception If JSON or any event fails validation.
+     */
+    private static function validate_and_sanitize_capture_events(string $rawjson): array {
+        $decoded = json_decode($rawjson, true);
+        if (!is_array($decoded) || !array_is_list($decoded)) {
+            throw new invalid_parameter_exception('Invalid capture JSON payload.');
+        }
+
+        $allowedevents = [
+            'keyDown', 'keyUp', 'keydown', 'keyup',
+            'mouseDown', 'mouseUp', 'Paste', 'aiInsert',
+        ];
+        $stringfields = ['clientId', 'pastedContent', 'aiContent', 'userAgent'];
+        $numericfields = ['resourceId', 'keyCode', 'courseId', 'personId', 'position', 'rePosition'];
+
+        $sanitized = [];
+        foreach ($decoded as $event) {
+            if (!is_array($event)) {
+                throw new invalid_parameter_exception('Invalid capture event entry.');
+            }
+            if (!isset($event['event']) || !is_string($event['event']) || !in_array($event['event'], $allowedevents, true)) {
+                throw new invalid_parameter_exception('Invalid capture event name.');
+            }
+            if (
+                !isset($event['unixTimestamp']) ||
+                (!is_int($event['unixTimestamp']) && !is_float($event['unixTimestamp']) &&
+                    (!is_string($event['unixTimestamp']) || !is_numeric($event['unixTimestamp'])))
+            ) {
+                throw new invalid_parameter_exception('Invalid capture event timestamp.');
+            }
+            if (!array_key_exists('key', $event)) {
+                throw new invalid_parameter_exception('Missing capture event key.');
+            }
+
+            $key = $event['key'];
+            $ismouseevent = in_array($event['event'], ['mouseDown', 'mouseUp'], true);
+            if (!self::is_valid_capture_key($key, $ismouseevent, true)) {
+                throw new invalid_parameter_exception('Invalid capture event key.');
+            }
+
+            $clean = [
+                'event' => $event['event'],
+                'key' => $key,
+                'unixTimestamp' => is_string($event['unixTimestamp']) ? (float) $event['unixTimestamp'] : $event['unixTimestamp'],
+            ];
+
+            foreach ($numericfields as $field) {
+                if (array_key_exists($field, $event)) {
+                    $val = $event[$field];
+                    if ($val !== null && !is_int($val) && !is_float($val) && (!is_string($val) || !is_numeric($val))) {
+                        throw new invalid_parameter_exception("Invalid numeric field: {$field}");
+                    }
+                    $clean[$field] = is_string($val) ? (int) $val : $val;
+                }
+            }
+            foreach ($stringfields as $field) {
+                if (array_key_exists($field, $event)) {
+                    $val = $event[$field];
+                    if ($val !== null && !is_string($val)) {
+                        throw new invalid_parameter_exception("Invalid string field: {$field}");
+                    }
+                    $clean[$field] = $val;
+                }
+            }
+            if (array_key_exists('blocked', $event)) {
+                if (!is_bool($event['blocked'])) {
+                    throw new invalid_parameter_exception('Invalid boolean field: blocked');
+                }
+                $clean['blocked'] = $event['blocked'];
+            }
+
+            $sanitized[] = $clean;
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Check whether a capture key value is a single grapheme cluster or a known named key.
+     *
+     * @param mixed $key Key value to validate.
+     * @param bool $allownull Whether null is permitted (e.g. mouse events).
+     * @param bool $allowempty Whether an empty string is permitted.
+     * @return bool True if valid.
+     */
+    private static function is_valid_capture_key($key, bool $allownull = false, bool $allowempty = false): bool {
+        if ($key === null) {
+            return $allownull;
+        }
+        if (!is_string($key)) {
+            return false;
+        }
+        if ($key === '') {
+            return $allowempty;
+        }
+        if (preg_match('/^\X$/u', $key) === 1) {
+            return true;
+        }
+        $allowedkeys = [
+            'Enter', 'Backspace', 'Delete', 'ControlBackspace', 'Shift', 'Ctrl', 'Alt',
+            'ArrowDown', 'ArrowUp', 'Control', 'ArrowRight', 'ArrowLeft', 'Meta',
+            'CapsLock', 'Tab', 'Escape', 'PageUp', 'PageDown', 'Insert', 'Home', 'End',
+            'NumLock', 'AudioVolumeUp', 'AudioVolumeDown', 'MediaPlayPause',
+            'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+            'PrintScreen', 'UnIdentified', 'Unidentified', 'Dead', 'Process', 'Compose',
+            'Spacebar', 'left', 'middle', 'right', 'ai',
+        ];
+        return in_array($key, $allowedkeys, true);
     }
 
      /**
@@ -1884,7 +2013,7 @@ class cursive_json_func_data extends external_api {
 
         $rec = tiny_cursive_get_user_submissions_data($params['id'], $params['modulename'], $params['cmid']);
 
-        return json_encode($rec);
+        return self::json_encode_safe($rec);
     }
 
     /**
@@ -2001,7 +2130,7 @@ class cursive_json_func_data extends external_api {
                 $params['resourceid']
             );
 
-            return json_encode($rec);
+            return self::json_encode_safe($rec);
     }
 
     /**
@@ -2166,7 +2295,7 @@ class cursive_json_func_data extends external_api {
         }
 
         if ($record) {
-            return json_encode(array_values($record));
+            return self::json_encode_safe(array_values($record));
         } else {
             return json_encode([]);
         }
@@ -2506,7 +2635,7 @@ class cursive_json_func_data extends external_api {
             }
         }
 
-        return json_encode(['data' => $data]);
+        return self::json_encode_safe(['data' => $data]);
     }
 
     /**
@@ -2516,5 +2645,15 @@ class cursive_json_func_data extends external_api {
      */
     public static function get_workshop_submission_returns() {
         return new external_value(PARAM_TEXT, 'submission data');
+    }
+
+    /**
+     * JSON-encode payloads safely for PARAM_TEXT external return values and storage.
+     *
+     * @param mixed $value Value to encode.
+     * @return string JSON string with HTML-sensitive characters hex-escaped.
+     */
+    private static function json_encode_safe($value): string {
+        return json_encode($value, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     }
 }
