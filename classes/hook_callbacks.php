@@ -79,7 +79,7 @@ class hook_callbacks {
             helper::relink_pending_pdfannotator_captures((int) $USER->id, (int) $cmid);
         }
 
-        $context  = context_course::instance($COURSE->id);
+        $context  = $cmid ? context_module::instance($cmid) : context_course::instance($COURSE->id);
         $userrole = constants::is_teacher_admin($context) ? 'teacher_admin' : '';
 
         $plugins  = core_component::get_plugin_list('local');

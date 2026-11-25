@@ -129,4 +129,49 @@ final class hook_callbacks_test extends advanced_testcase {
         set_config("cursive-{$course->id}", 0, 'tiny_cursive');
         $this->assertFalse(tiny_cursive_status((int) $course->id));
     }
+
+    /**
+     * Test that before_footer_html_generation checks module context for is_teacher_admin when $PAGE->cm is set.
+     */
+    public function test_before_footer_html_generation_respects_module_prohibit(): void {
+        global $COURSE, $DB, $PAGE;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $assignprohibited = $generator->create_module('assign', ['course' => $course->id]);
+        $assignallowed = $generator->create_module('assign', ['course' => $course->id]);
+        $teacher = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
+
+        $prohibitedcontext = \context_module::instance($assignprohibited->cmid);
+        $teacherrole = $DB->get_record('role', ['shortname' => 'editingteacher'], '*', MUST_EXIST);
+        assign_capability('tiny/cursive:view', CAP_PROHIBIT, $teacherrole->id, $prohibitedcontext->id);
+        $prohibitedcontext->mark_dirty();
+
+        $COURSE = $course;
+        set_config("cursive-{$course->id}", 1, 'tiny_cursive');
+        $this->setUser($teacher);
+
+        // On prohibited module, teacher_admin role must not be passed to JS.
+        [, $cmprohibited] = get_course_and_cm_from_cmid($assignprohibited->cmid);
+        $PAGE = new \moodle_page();
+        $PAGE->set_url('/mod/assign/view.php', ['id' => $assignprohibited->cmid]);
+        $PAGE->set_cm($cmprohibited, $course);
+        $hook = $this->create_hook();
+        hook_callbacks::before_footer_html_generation($hook);
+        $endcodeprohibited = $PAGE->requires->get_end_code();
+        $this->assertStringContainsString('tiny_cursive/settings', $endcodeprohibited);
+        $this->assertStringNotContainsString('teacher_admin', $endcodeprohibited);
+
+        // On allowed module, teacher_admin role is passed to JS.
+        [, $cmallowed] = get_course_and_cm_from_cmid($assignallowed->cmid);
+        $PAGE = new \moodle_page();
+        $PAGE->set_url('/mod/assign/view.php', ['id' => $assignallowed->cmid]);
+        $PAGE->set_cm($cmallowed, $course);
+        $hook = $this->create_hook();
+        hook_callbacks::before_footer_html_generation($hook);
+        $endcodeallowed = $PAGE->requires->get_end_code();
+        $this->assertStringContainsString('tiny_cursive/settings', $endcodeallowed);
+        $this->assertStringContainsString('teacher_admin', $endcodeallowed);
+    }
 }

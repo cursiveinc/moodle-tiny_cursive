@@ -15,12 +15,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace tiny_cursive\local\page;
-use context_course;
 use context_module;
 use html_writer;
 use moodle_exception;
 use moodle_url;
-use context_system;
 use tiny_cursive\constants;
 
 /**
@@ -111,7 +109,9 @@ class pdfexport {
         global $PAGE;
 
         $PAGE->set_url($this->url);
-        $PAGE->set_context(context_system::instance());
+        $PAGE->set_context(context_module::instance($this->cmid));
+        $PAGE->set_pagelayout('embedded');
+        $PAGE->activityheader->disable();
         $PAGE->set_title(get_string('analytics', 'tiny_cursive'));
         $PAGE->requires->js("/lib/editor/tiny/plugins/cursive/amd/js/html2pdf.js", true);
         $PAGE->requires->js_call_amd('tiny_cursive/pdfexport', 'init', [$data ? true : false]);
@@ -148,6 +148,7 @@ class pdfexport {
      *
      * @param int $userid The user ID
      * @param int $fileid The curisve file ID
+     * @throws moodle_exception If the matching cursive file record is not found
      * @return void
      */
     private function prepare_data($userid, $fileid) {
@@ -159,11 +160,20 @@ class pdfexport {
                   JOIN {tiny_cursive_user_writing} w ON f.id = w.file_id
                   JOIN {tiny_cursive_writing_diff} d ON f.id = d.file_id
                   JOIN {user} u ON f.userid = u.id
-                 WHERE f.id = :fileid AND f.userid = :userid";
+                 WHERE f.id = :fileid AND f.userid = :userid
+                   AND f.cmid = :cmid AND f.courseid = :courseid";
 
-        $params    = ['fileid' => $fileid, 'userid' => $userid];
+        $params = [
+            'fileid'   => $fileid,
+            'userid'   => $userid,
+            'cmid'     => $this->cmid,
+            'courseid' => $this->courseid,
+        ];
 
         $analytics = $DB->get_records_sql($sql, $params);
+        if (empty($analytics)) {
+            throw new moodle_exception('filenotfound', 'tiny_cursive');
+        }
         $this->prepare_data_structure($analytics);
     }
 
@@ -253,12 +263,12 @@ class pdfexport {
             throw new moodle_exception(get_string('warning', 'tiny_cursive'));
         }
 
-        if (intval($USER->id) !== $this->id && !constants::is_teacher_admin(context_course::instance($this->courseid))) {
+        $context = context_module::instance($this->cmid);
+        require_capability('tiny/cursive:writingreport', $context);
+
+        if ((int) $USER->id !== (int) $this->id && !constants::is_teacher_admin($context)) {
             throw new moodle_exception(get_string('warning', 'tiny_cursive'));
         }
-
-        $context    = context_module::instance($this->cmid);
-        require_capability('tiny/cursive:writingreport', $context);
     }
 
     /**
