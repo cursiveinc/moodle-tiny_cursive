@@ -230,4 +230,93 @@ final class observers_test extends advanced_testcase {
         $newsetting = get_config('tiny_cursive', "cursive-{$newcourse->id}");
         $this->assertEquals('1', $newsetting);
     }
+
+    /**
+     * Test course_restored fallback extracts original_course_id from backup_controllers.
+     */
+    public function test_course_restored_observer_from_backup_controller(): void {
+        global $DB;
+
+        $oldcourseint = $this->getDataGenerator()->create_course();
+        $newcourseint = $this->getDataGenerator()->create_course();
+        set_config("cursive-{$oldcourseint->id}", '1', 'tiny_cursive');
+
+        // Case 1: integer original_course_id inside serialized controller info.
+        $intcontroller = (object) [
+            'info' => (object) ['original_course_id' => (int) $oldcourseint->id],
+        ];
+        $DB->insert_record('backup_controllers', (object) [
+            'backupid' => 'restore_int_' . $newcourseint->id,
+            'operation' => 'restore',
+            'type' => 'course',
+            'itemid' => $newcourseint->id,
+            'format' => 'moodle2',
+            'interactive' => 0,
+            'purpose' => 10,
+            'userid' => 2,
+            'status' => 1000,
+            'execution' => 1,
+            'executiontime' => 0,
+            'checksum' => 'test',
+            'timecreated' => time(),
+            'timemodified' => time(),
+            'controller' => base64_encode(serialize($intcontroller)),
+        ]);
+
+        $eventint = \core\event\course_restored::create([
+            'objectid' => $newcourseint->id,
+            'courseid' => $newcourseint->id,
+            'context' => \context_course::instance((int) $newcourseint->id),
+            'other' => [
+                'type' => 'course',
+                'target' => 0,
+                'mode' => 0,
+                'operation' => 'restore',
+                'samesite' => false,
+            ],
+        ]);
+        observers::course_restored($eventint);
+        $this->assertEquals('1', get_config('tiny_cursive', "cursive-{$newcourseint->id}"));
+
+        // Case 2: string original_course_id inside serialized controller info.
+        $oldcoursestr = $this->getDataGenerator()->create_course();
+        $newcoursestr = $this->getDataGenerator()->create_course();
+        set_config("cursive-{$oldcoursestr->id}", '1', 'tiny_cursive');
+
+        $strcontroller = (object) [
+            'info' => (object) ['original_course_id' => (string) $oldcoursestr->id],
+        ];
+        $DB->insert_record('backup_controllers', (object) [
+            'backupid' => 'restore_str_' . $newcoursestr->id,
+            'operation' => 'restore',
+            'type' => 'course',
+            'itemid' => $newcoursestr->id,
+            'format' => 'moodle2',
+            'interactive' => 0,
+            'purpose' => 10,
+            'userid' => 2,
+            'status' => 1000,
+            'execution' => 1,
+            'executiontime' => 0,
+            'checksum' => 'test',
+            'timecreated' => time(),
+            'timemodified' => time(),
+            'controller' => base64_encode(serialize($strcontroller)),
+        ]);
+
+        $eventstr = \core\event\course_restored::create([
+            'objectid' => $newcoursestr->id,
+            'courseid' => $newcoursestr->id,
+            'context' => \context_course::instance((int) $newcoursestr->id),
+            'other' => [
+                'type' => 'course',
+                'target' => 0,
+                'mode' => 0,
+                'operation' => 'restore',
+                'samesite' => false,
+            ],
+        ]);
+        observers::course_restored($eventstr);
+        $this->assertEquals('1', get_config('tiny_cursive', "cursive-{$newcoursestr->id}"));
+    }
 }

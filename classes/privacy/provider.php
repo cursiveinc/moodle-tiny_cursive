@@ -22,6 +22,7 @@
  * @author kuldeep singh <mca.kuldeep.sekhon@gmail.com>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 namespace tiny_cursive\privacy;
 
 use core_privacy\local\request\approved_contextlist;
@@ -38,7 +39,6 @@ use core_privacy\local\request\transform;
 use context;
 use context_system;
 use tiny_cursive\notice;
-
 
 /**
  * Privacy Subsystem implementation for tiny_cursive.

@@ -24,7 +24,9 @@
  */
 
 namespace tiny_cursive\task;
+
 use core\task\scheduled_task;
+
 /**
  * Tiny cursive plugin upload file using cron to the api server.
  *

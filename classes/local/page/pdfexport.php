@@ -15,6 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace tiny_cursive\local\page;
+
 use context_module;
 use html_writer;
 use moodle_exception;

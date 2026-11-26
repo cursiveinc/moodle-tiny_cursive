@@ -669,6 +669,157 @@ final class externallib_test extends advanced_testcase {
         $this->assertIsArray($decoded);
     }
 
+    // Acceptance-criteria tests for the V-1 / V-2 / V-3 security fix
+    // (course-context capability check, clean error on bad id, PARAM_INT guard).
+
+    /**
+     * AC-1a: get_user_list — a user whose tiny/cursive:view is granted only at
+     * the module level (not the course level) must NOT be able to enumerate all
+     * enrolled users of the course.
+     *
+     * Before the fix the function called get_record('course_modules', IGNORE_MULTIPLE)
+     * and checked the capability on whatever module the DB returned first.
+     * A module-level-only grant on that module therefore passed the check while
+     * returning course-wide data — a broken-access-control bypass.
+     * After the fix the check is on context_course, so a module-only grant fails.
+     */
+    public function test_get_user_list_module_only_grant_is_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $gen    = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id]);
+        $user   = $gen->create_user();
+        $gen->enrol_user($user->id, $course->id, 'student'); // Enrolled without view capability.
+
+        // Grant tiny/cursive:view on the single module only (not the course).
+        $roleid = $gen->create_role();
+        assign_capability(
+            'tiny/cursive:view',
+            CAP_ALLOW,
+            $roleid,
+            \context_module::instance((int) $assign->cmid)->id,
+        );
+        role_assign($roleid, $user->id, \context_module::instance((int) $assign->cmid)->id);
+
+        $this->setUser($user);
+        $this->expectException(\required_capability_exception::class);
+        cursive_json_func_data::get_user_list(0, (int) $course->id);
+    }
+
+    /**
+     * AC-1b: get_module_list — same module-only grant must be refused for the
+     * course-wide module list, for the same reason as AC-1a.
+     */
+    public function test_get_module_list_module_only_grant_is_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $gen    = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id]);
+        $user   = $gen->create_user();
+        $gen->enrol_user($user->id, $course->id, 'student');
+
+        $roleid = $gen->create_role();
+        assign_capability(
+            'tiny/cursive:view',
+            CAP_ALLOW,
+            $roleid,
+            \context_module::instance((int) $assign->cmid)->id,
+        );
+        role_assign($roleid, $user->id, \context_module::instance((int) $assign->cmid)->id);
+
+        $this->setUser($user);
+        $this->expectException(\required_capability_exception::class);
+        cursive_json_func_data::get_module_list(0, (int) $course->id);
+    }
+
+    /**
+     * AC-1c: cursive_filtered_writing_func — module-only grant refused.
+     */
+    public function test_cursive_filtered_writing_module_only_grant_is_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $gen    = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id]);
+        $user   = $gen->create_user();
+        $gen->enrol_user($user->id, $course->id, 'student');
+
+        $roleid = $gen->create_role();
+        assign_capability(
+            'tiny/cursive:view',
+            CAP_ALLOW,
+            $roleid,
+            \context_module::instance((int) $assign->cmid)->id,
+        );
+        role_assign($roleid, $user->id, \context_module::instance((int) $assign->cmid)->id);
+
+        $this->setUser($user);
+        $this->expectException(\required_capability_exception::class);
+        cursive_json_func_data::cursive_filtered_writing_func((int) $course->id);
+    }
+
+    /**
+     * AC-2a: get_user_list with an unknown course id must throw a clean
+     * dml_missing_record_exception — not a PHP fatal / TypeError from
+     * accessing a property on false.
+     */
+    public function test_get_user_list_unknown_courseid_throws_clean_exception(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\dml_missing_record_exception::class);
+        cursive_json_func_data::get_user_list(0, 999999999);
+    }
+
+    /**
+     * AC-2b: get_module_list with an unknown course id — same clean exception.
+     */
+    public function test_get_module_list_unknown_courseid_throws_clean_exception(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\dml_missing_record_exception::class);
+        cursive_json_func_data::get_module_list(0, 999999999);
+    }
+
+    /**
+     * AC-2c: cursive_filtered_writing_func with an unknown course id — clean exception.
+     */
+    public function test_cursive_filtered_writing_unknown_courseid_throws_clean_exception(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\dml_missing_record_exception::class);
+        cursive_json_func_data::cursive_filtered_writing_func(999999999);
+    }
+
+    /**
+     * AC-3: cursive_filtered_writing_func with a non-numeric string id ("abc")
+     * must be rejected by validate_parameters() with invalid_parameter_exception
+     * before it reaches any database call.
+     *
+     * Before the fix the parameter was declared PARAM_TEXT so "abc" passed
+     * validate_parameters() and reached get_record(). After the fix it is
+     * PARAM_INT so the framework rejects it immediately.
+     */
+    public function test_cursive_filtered_writing_non_numeric_id_rejected(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\invalid_parameter_exception::class);
+        // Passing a string where PARAM_INT is declared must fail in validate_parameters().
+        cursive_json_func_data::cursive_filtered_writing_func('abc');
+    }
+
     /**
      * Test cursive_approve_token requires tiny/cursive:editsettings.
      */

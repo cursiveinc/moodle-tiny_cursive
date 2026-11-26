@@ -84,9 +84,11 @@ class cursive_json_func_data extends external_api {
             ],
         );
 
-        // Get course context.
-        $cm = $DB->get_record('course_modules', ['course' => $params['courseid']], '*', IGNORE_MULTIPLE);
-        $context = context_module::instance($cm->id);
+        // Get course context — capability must be checked on the course, not on an
+        // arbitrary first module. Using MUST_EXIST also prevents a null-dereference
+        // fatal error when the course has no modules.
+        $course = $DB->get_record('course', ['id' => $params['courseid']], '*', MUST_EXIST);
+        $context = context_course::instance($course->id);
         self::validate_context($context);
         require_capability('tiny/cursive:view', $context);
         // Get the list of users in the course.
@@ -144,9 +146,11 @@ class cursive_json_func_data extends external_api {
             ],
         );
 
-        // Get course context.
-        $cm = $DB->get_record('course_modules', ['course' => $params['courseid']], '*', IGNORE_MULTIPLE);
-        $context = context_module::instance($cm->id);
+        // Get course context — capability must be checked on the course, not on an
+        // arbitrary first module. Using MUST_EXIST also prevents a null-dereference
+        // fatal error when the course has no modules.
+        $course = $DB->get_record('course', ['id' => $params['courseid']], '*', MUST_EXIST);
+        $context = context_course::instance($course->id);
         self::validate_context($context);
         require_capability('tiny/cursive:view', $context);
         // Get the list of modules in the course.
@@ -893,7 +897,7 @@ class cursive_json_func_data extends external_api {
     public static function cursive_filtered_writing_func_parameters() {
         return new external_function_parameters(
             [
-                'id' => new external_value(PARAM_TEXT, 'id', VALUE_REQUIRED, 0),
+                'id' => new external_value(PARAM_INT, 'id', VALUE_REQUIRED, 0),
             ],
         );
     }
@@ -921,8 +925,11 @@ class cursive_json_func_data extends external_api {
         $userid = $USER->id;
         $params = [];
 
-        $cm = $DB->get_record('course_modules', ['course' => $vparams['id']], '*', IGNORE_MULTIPLE);
-        $context = context_module::instance($cm->id);
+        // Get course context — capability must be checked on the course, not on an
+        // arbitrary first module. Using MUST_EXIST also prevents a null-dereference
+        // fatal error when the course has no modules.
+        $course = $DB->get_record('course', ['id' => $vparams['id']], '*', MUST_EXIST);
+        $context = context_course::instance($course->id);
         self::validate_context($context);
         require_capability('tiny/cursive:view', $context);
 

@@ -24,6 +24,7 @@
  */
 
 namespace tiny_cursive\forms;
+
 use context_course;
 use moodleform;
 use tiny_cursive\constants;
