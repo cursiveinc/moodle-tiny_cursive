@@ -160,14 +160,14 @@ class constants {
      * @return string The paste setting value - either 'allow' or the configured setting
      */
     public static function get_paste_setting($courseid = null, $cmid = null) {
-        global $COURSE;
+        global $COURSE, $PAGE;
 
         if ($courseid === null) {
             $courseid = $COURSE->id;
         }
 
         if ($cmid === null) {
-            $cmid = tiny_cursive_get_cmid($courseid) ?? 0;
+            $cmid = $PAGE?->cm?->id ?? 0;
         }
 
         $pastekey     = "PASTE{$courseid}_{$cmid}";

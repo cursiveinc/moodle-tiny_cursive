@@ -29,6 +29,7 @@
 
 use tiny_cursive\constants;
 use tiny_cursive\forms\user_report_form;
+use tiny_cursive\local\report_access;
 
 require(__DIR__ . '/../../../../../config.php');
 require_once(__DIR__ . '/locallib.php');
@@ -39,7 +40,7 @@ global $DB, $PAGE, $OUTPUT;
 require_login();
 
 // Parameters (unchanged from v1).
-$courseid = required_param('courseid', PARAM_INT);
+$courseid = optional_param('courseid', 0, PARAM_INT);
 $userid   = optional_param('userid', 0, PARAM_INT);
 $moduleid = optional_param('moduleid', 0, PARAM_INT);
 $orderby  = optional_param('orderby', 'id', PARAM_ALPHA);
@@ -62,7 +63,25 @@ if (!in_array($yaxis, $allowedaxes) || $yaxis === $xaxis) {
 }
 
 $limit   = 5;
-$perpage = $page * $limit;
+
+$access = report_access::resolve_course_context($courseid, $moduleid);
+
+$mform = new user_report_form(null, [
+    'courseid' => $courseid,
+    'userid'   => $userid,
+    'moduleid' => $moduleid,
+    'orderby'  => $orderby,
+], '', '', []);
+
+if ($formdata = $mform->get_data()) {
+    $courseid = (int) ($formdata->courseid ?? $courseid);
+    $moduleid = (int) ($formdata->moduleid ?? 0);
+    $userid   = (int) ($formdata->userid ?? 0);
+    $orderby  = $formdata->orderby ?? $orderby;
+    $access   = report_access::resolve_course_context($courseid, $moduleid);
+}
+
+$course = $access['course'];
 
 $params = [
     '_qf__userreportform' => 1,
@@ -74,19 +93,9 @@ $params = [
 ];
 $url = new moodle_url('/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php', $params);
 
-if ($courseid && $courseid != 0) {
-    $cmid    = tiny_cursive_get_cmid($courseid);
-    $context = context_module::instance($cmid);
-    $struser = get_string('student_writing_statics', 'tiny_cursive');
-    $course  = get_course($courseid);
-
-    $PAGE->navbar->add($course->shortname, new moodle_url('/course/view.php', ['id' => $courseid]));
-    $PAGE->navbar->add($struser, $url);
-} else {
-    $context = context_system::instance();
-}
-
-require_capability('tiny/cursive:view', $context);
+$struser = get_string('student_writing_statics', 'tiny_cursive');
+$PAGE->navbar->add($course->shortname, new moodle_url('/course/view.php', ['id' => $courseid]));
+$PAGE->navbar->add($struser, $url);
 
 $PAGE->requires->js_call_amd('tiny_cursive/key_logger', 'init', [1]);
 $PAGE->requires->js_call_amd(
@@ -101,13 +110,6 @@ $PAGE->set_url($url);
 $PAGE->set_heading(get_string('tiny_cursive', 'tiny_cursive'));
 
 echo $OUTPUT->header();
-
-$mform = new user_report_form(null, [
-    'courseid' => $courseid,
-    'userid'   => $userid,
-    'moduleid' => $moduleid,
-    'orderby'  => $orderby,
-], '', '', []);
 
 
 $axisbar = tiny_cursive_render_axis_selector_v2($xaxis, $yaxis);
@@ -166,28 +168,10 @@ echo html_writer::start_div('cursive-card-body p-0');
 /** @var tiny_cursive_renderer $renderer */
 $renderer = $PAGE->get_renderer('tiny_cursive');
 
-if ($formdata = $mform->get_data()) {
-    if ($formdata->courseid) {
-        $context = context_course::instance($courseid);
-        require_capability('mod/quiz:viewreports', $context);
-    }
-    $users = tiny_cursive_get_user_attempts_data(
-        $formdata->userid,
-        $formdata->courseid,
-        $formdata->moduleid,
-        $orderby,
-        $page,
-        $limit
-    );
-    echo $renderer->timer_report($users, $courseid, $page, $limit, $url);
-    $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $formdata->userid);
-    $chart->render($xaxis, $yaxis);
-} else {
-    $users = tiny_cursive_get_user_attempts_data($userid, $courseid, $moduleid, $orderby, $page, $limit);
-    echo $renderer->timer_report($users, $courseid, $page, $limit, $url);
-    $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $userid);
-    $chart->render($xaxis, $yaxis);
-}
+$users = report_access::get_attempts_data($userid, [$courseid], $moduleid, $orderby, $page, $limit);
+echo $renderer->timer_report($users, $courseid, $page, $limit, $url);
+$chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $userid);
+$chart->render($xaxis, $yaxis);
 
 echo html_writer::end_div(); // End .cursive-card-body.
 echo html_writer::end_div(); // End .cursive-card.

@@ -154,16 +154,25 @@ class tiny_cursive_renderer extends plugin_renderer_base {
      * @param int $page Current page number for pagination
      * @param int $limit Number of records per page
      * @param string $baseurl Base URL for pagination links
+     * @param bool $allowallcourses Whether to include the all-courses selector option
      * @return void
      * @throws coding_exception
      * @throws dml_exception
      * @throws moodle_exception
      */
-    public function tiny_cursive_user_writing_report($users, $userprofile, $userid, $page = 0, $limit = 5, $baseurl = '') {
+    public function tiny_cursive_user_writing_report(
+        $users,
+        $userprofile,
+        $userid,
+        $page = 0,
+        $limit = 5,
+        $baseurl = '',
+        $allowallcourses = true
+    ) {
         global $CFG, $DB, $USER;
         require_once($CFG->dirroot . "/lib/editor/tiny/plugins/cursive/lib.php");
 
-        $courseid  = optional_param('courseid', 0, PARAM_INT);
+        $courseid  = optional_param('courseid', 0, PARAM_INT) ?: optional_param('course', 0, PARAM_INT);
         $svg       = $this->output->pix_icon('analytics', 'analytics icon', 'tiny_cursive', ['class' => 'mr-0']);
         $totaltime = "0";
         $icon      = html_writer::tag('i', $svg, ['class' => 'tiny_cursive-analytics-icon']);
@@ -195,10 +204,17 @@ class tiny_cursive_renderer extends plugin_renderer_base {
 
         if (is_siteadmin($USER->id)) {
             $courses = enrol_get_users_courses($userid, true, 'id, fullname, shortname', 'fullname ASC');
-        } else if ($USER->id != $userid) {
-            $courses = enrol_get_users_courses($USER->id, true, 'id, fullname, shortname', 'fullname ASC');
+        } else if ((int) $USER->id !== (int) $userid) {
+            $courses = array_filter(
+                enrol_get_users_courses($USER->id, true, 'id, fullname, shortname', 'fullname ASC'),
+                fn($c) => has_capability('tiny/cursive:view', context_course::instance((int) $c->id))
+            );
         } else {
             $courses = enrol_get_users_courses($USER->id, true, 'id, fullname, shortname', 'fullname ASC');
+        }
+
+        if ($courseid > 0 && !isset($courses[$courseid])) {
+            $courses[$courseid] = get_course($courseid);
         }
 
         $options    = [];
@@ -207,7 +223,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         $allcoursesurl = $currenturl->out(false, ['courseid' => null]);
         $allattributes =
             empty($courseid) ? ['value' => $allcoursesurl, 'selected' => 'selected'] : ['value' => $allcoursesurl];
-        if (is_siteadmin($USER->id) || $courseid == '' || isset($courseid) || $courseid == null) {
+        if ($allowallcourses) {
             $options[] = html_writer::tag('option', get_string('allcourses', 'tiny_cursive'), $allattributes);
         }
 

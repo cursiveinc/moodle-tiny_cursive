@@ -118,10 +118,14 @@ class visualization {
      * @param string $yaxis Axis key for Y ('time'|'effort'|'words'). Defaults to 'effort'.
      */
     public function render(string $xaxis = 'time', string $yaxis = 'effort'): void {
-        if (!empty($this->cmid)) {
-            require_capability('tiny/cursive:writingreport', \context_module::instance($this->cmid));
-        } else {
-            require_capability('tiny/cursive:writingreport', \context_course::instance($this->courseid));
+        $context = !empty($this->cmid)
+            ? \context_module::instance($this->cmid)
+            : \context_course::instance($this->courseid);
+        if (
+            !has_capability('tiny/cursive:view', $context)
+            && !has_capability('tiny/cursive:writingreport', $context)
+        ) {
+            require_capability('tiny/cursive:writingreport', $context);
         }
 
         $this->page_setup(
@@ -214,8 +218,19 @@ class visualization {
 
         $analytics = $DB->get_records_sql($sql, $params);
         $writing   = [];
+        $cache     = [];
 
         foreach ($analytics as $analytic) {
+            if (
+                !\tiny_cursive\local\report_access::can_view_attempt_record(
+                    $course,
+                    $cmid,
+                    (int) $analytic->userid,
+                    $cache
+                )
+            ) {
+                continue;
+            }
             $effortlevel = $this->get_effort_level($analytic->effort);
             $key         = $effortlevel['label'];
 

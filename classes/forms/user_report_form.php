@@ -28,6 +28,11 @@ use context_course;
 use moodleform;
 use tiny_cursive\constants;
 
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->libdir . '/formslib.php');
+
 /**
  * Tiny cursive plugin.
  *

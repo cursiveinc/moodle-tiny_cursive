@@ -25,11 +25,12 @@
 
 require(__DIR__ . '/../../../../../config.php');
 use tiny_cursive\constants;
+use tiny_cursive\local\report_access;
 
 require_once(__DIR__ . '/locallib.php');
 require_once(__DIR__ . '/lib.php');
 
-global $CFG, $DB, $PAGE, $OUTPUT, $SESSION;
+global $CFG, $DB, $PAGE, $OUTPUT;
 require_login(null, false);
 
 if (isguestuser()) {
@@ -41,37 +42,27 @@ if (\core\session\manager::is_loggedinas()) {
 
 $userid   = optional_param('userid', 0, PARAM_INT);
 $courseid = optional_param('courseid', 0, PARAM_INT);
+$moduleid = optional_param('moduleid', 0, PARAM_INT);
 $orderby  = optional_param('orderby', 'id', PARAM_TEXT);
 $page     = optional_param('page', 0, PARAM_INT);
 
 $limit    = 10;
-$perpage  = $page * $limit;
 
-$params   = ['userid' => $userid];
-if (!empty($courseid) && $courseid > 0) {
-    $SESSION->lastcourseid = $courseid;
+$access = report_access::resolve_course_context($courseid, $moduleid);
+$course = $access['course'];
+
+$params   = ['userid' => $userid, 'courseid' => $course->id];
+if ($moduleid > 0) {
+    $params['moduleid'] = $moduleid;
 }
 
-$url      = new moodle_url('/lib/editor/tiny/plugins/cursive/writing_report.php', $params);
+$url     = new moodle_url('/lib/editor/tiny/plugins/cursive/writing_report.php', $params);
 $struser = get_string('student_writing_statics', 'tiny_cursive');
 
-if ($courseid) {
-    $cmid    = tiny_cursive_get_cmid($courseid);
-    $context = context_module::instance($cmid);
-    $course  = get_course($courseid);
-    $PAGE->navbar->add($course->shortname, new moodle_url('/course/view.php', ['id' => $courseid]));
-    $PAGE->navbar->add($struser, $url);
-} else {
-    $cmid    = tiny_cursive_get_cmid($SESSION->lastcourseid);
-    $context = context_module::instance($cmid);
-    $course  = get_course($SESSION->lastcourseid);
-    $PAGE->navbar->add($course->shortname, new moodle_url('/course/view.php', ['id' => $SESSION->lastcourseid]));
-    $url      = new moodle_url('/lib/editor/tiny/plugins/cursive/writing_report.php', $params);
-    $PAGE->navbar->add($struser, $url);
-}
+$PAGE->navbar->add($course->shortname, new moodle_url('/course/view.php', ['id' => $course->id]));
+$PAGE->navbar->add($struser, $url);
 
-require_capability('tiny/cursive:view', $context);
-$user = $DB->get_record('user', ['id' => $userid]);
+$user = $DB->get_record('user', ['id' => $userid, 'deleted' => 0]);
 if (!$user) {
     throw new moodle_exception('invaliduser', 'error');
 }
@@ -89,8 +80,8 @@ $PAGE->set_pagetype('cws'); // CWS: Cursive Writing Statistics.
 echo $OUTPUT->header();
 
 $renderer    = $PAGE->get_renderer('tiny_cursive');
-$users       = tiny_cursive_get_user_attempts_data($userid, $courseid, null, $orderby, $page, $limit);
-$userprofile = tiny_cursive_get_user_profile_data($userid, $courseid);
+$users       = report_access::get_attempts_data($userid, [(int) $course->id], $moduleid, $orderby, $page, $limit);
+$userprofile = report_access::get_user_profile_summary($userid, [(int) $course->id]);
 
-echo $renderer->tiny_cursive_user_writing_report($users, $userprofile, $userid, $page, $limit, $url);
+echo $renderer->tiny_cursive_user_writing_report($users, $userprofile, $userid, $page, $limit, $url, false);
 echo $OUTPUT->footer();

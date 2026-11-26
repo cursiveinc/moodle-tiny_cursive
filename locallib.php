@@ -332,27 +332,6 @@ function tiny_cursive_get_user_submissions_data($userid, $modulename, $cmid, $co
 }
 
 /**
- * Get course module ID for a given course
- *
- * @param int $courseid The ID of the course to get the module ID for
- * @return int The course module ID, or 0 if not found
- * @throws dml_exception
- */
-function tiny_cursive_get_cmid($courseid) {
-    global $DB;
-
-    $cm = $DB->get_record(
-        'course_modules',
-        ['course' => $courseid, 'deletioninprogress' => 0],
-        'id',
-        IGNORE_MULTIPLE
-    );
-    $cmid = isset($cm->id) ? $cm->id : 0;
-
-    return $cmid;
-}
-
-/**
  * Create a token for a given user
  *
  * @package tiny_cursive

@@ -23,6 +23,8 @@
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 use tiny_cursive\constants;
+use tiny_cursive\local\report_access;
+
 require(__DIR__ . '/../../../../../config.php');
 
 global $CFG, $DB, $USER, $PAGE;
@@ -47,45 +49,26 @@ $userid   = optional_param('userid', 0, PARAM_INT);
 $uidparam = optional_param('id', 0, PARAM_INT);
 $cparam   = optional_param('course', 0, PARAM_INT);
 
-$limit    = 10;
-$perpage  = $page * $limit;
-
+$limit = 10;
 
 if ($uidparam) {
-    $userid   = $uidparam;
+    $userid = $uidparam;
 }
-
-if ($cparam && !is_siteadmin($USER->id) && $uidparam !== $USER->id) {
+if (!$userid) {
+    $userid = (int) $USER->id;
+}
+if ($cparam && !$courseid) {
     $courseid = $cparam;
 }
 
-$user     = $DB->get_record('user', ['id' => $userid]);
-if (!$user) {
-    throw new moodle_exception('invaliduser', 'error');
-}
-
-if (!user_can_view_profile($user)) {
-    throw new moodle_exception('cannotviewprofile', 'error');
-}
-
-$viewaccess = has_capability('tiny/cursive:view', context_system::instance());
-
-if (!$viewaccess && $userid != $USER->id) {
-    return redirect(new moodle_url('/course/index.php'), get_string('warning', 'tiny_cursive'));
-}
+$access = report_access::resolve_my_report_access($userid, $courseid);
+$courseid = $access['course'] ? (int) $access['course']->id : 0;
 
 $params = ['userid' => $userid];
 if (!empty($courseid)) {
     $params['courseid'] = $courseid;
 }
-$url    = new moodle_url('/lib/editor/tiny/plugins/cursive/my_writing_report.php', $params);
-
-if ($courseid) {
-    $cmid    = tiny_cursive_get_cmid($courseid);
-    $context = context_module::instance($cmid);
-} else {
-    $context = context_system::instance();
-}
+$url = new moodle_url('/lib/editor/tiny/plugins/cursive/my_writing_report.php', $params);
 
 $PAGE->requires->js_call_amd('tiny_cursive/key_logger', 'init', [1]);
 $PAGE->requires->js_call_amd('tiny_cursive/cursive_writing_reports', 'init', ["", constants::has_api_key(),
@@ -103,8 +86,8 @@ $PAGE->navbar->add(get_string('student_writing_statics', 'tiny_cursive'), $url);
 echo $OUTPUT->header();
 
 $renderer    = $PAGE->get_renderer('tiny_cursive');
-$attempts    = tiny_cursive_get_user_attempts_data($userid, $courseid, null, $orderby, $page, $limit);
-$userprofile = tiny_cursive_get_user_profile_data($userid, $courseid);
+$attempts    = report_access::get_attempts_data($userid, $access['courseids'], 0, $orderby, $page, $limit, true);
+$userprofile = report_access::get_user_profile_summary($userid, $access['courseids'], true);
 
 echo $renderer->tiny_cursive_user_writing_report($attempts, $userprofile, $userid, $page, $limit, $url);
 echo $OUTPUT->footer();

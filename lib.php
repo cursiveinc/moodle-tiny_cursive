@@ -118,18 +118,16 @@ function tiny_cursive_extend_navigation_course(\navigation_node $navigation, \st
     global $CFG;
     require_once(__DIR__ . "/locallib.php");
 
-    $cmid    = tiny_cursive_get_cmid($course->id);
-    $module  = get_coursemodule_from_id(false, $cmid, $course->id);
     $cursive = tiny_cursive_status($course->id);
 
-    $url     = new moodle_url(
+    $url = new moodle_url(
         $CFG->wwwroot . '/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php',
         ['courseid' => $course->id]
     );
 
-    if ($cmid && $cursive) {
-        $context = context_module::instance($cmid);
-        $hascap  = has_capability("tiny/cursive:editsettings", $context);
+    if ($cursive) {
+        $context = context_course::instance($course->id);
+        $hascap  = has_capability('tiny/cursive:view', $context);
         if ($hascap) {
             $navigation->add(
                 get_string('wractivityreport', 'tiny_cursive'),
