@@ -178,7 +178,7 @@ $functions = [
         'description' => 'Store User writing as json',
         'type' => 'write',
         'ajax' => true,
-        'capabilities' => 'tiny/cursive:view',
+        'capabilities' => 'tiny/cursive:write',
     ],
     'tiny_cursive_get_config' => [
         'classname' => 'cursive_json_func_data',

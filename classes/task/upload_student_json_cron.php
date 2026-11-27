@@ -124,9 +124,9 @@ class upload_student_json_cron extends scheduled_task {
                 continue;
             }
 
-            // Skip records where the course module no longer exists (activity was deleted).
-            if (!empty($filerecord->cmid) && !isset($modules[$filerecord->cmid])) {
-                mtrace("Skipping record {$filerecord->id}: cmid {$filerecord->cmid} no longer exists.");
+            // Skip records with missing or non-existent course modules (invalid/orphaned or deleted activity).
+            if (empty($filerecord->cmid) || !isset($modules[$filerecord->cmid])) {
+                mtrace("Skipping record {$filerecord->id}: cmid {$filerecord->cmid} is missing or no longer exists.");
                 continue;
             }
 

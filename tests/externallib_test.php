@@ -20,6 +20,7 @@ namespace tiny_cursive;
 
 use advanced_testcase;
 use cursive_json_func_data;
+use dml_missing_record_exception;
 use invalid_parameter_exception;
 use required_capability_exception;
 
@@ -1455,5 +1456,161 @@ final class externallib_test extends advanced_testcase {
             $badeventpayload,
             'test'
         );
+    }
+
+    /**
+     * Test write_local_to_json rejects cmid=0 and writes no capture or autosave records.
+     */
+    public function test_write_local_to_json_rejects_zero_cmid(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $payload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => 'a',
+                'keyCode' => 65,
+                'unixTimestamp' => 1700000000000,
+            ],
+        ]);
+
+        try {
+            cursive_json_func_data::write_local_to_json(
+                0,
+                'a',
+                65,
+                'keyDown',
+                0,
+                'assign',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected invalid_parameter_exception when cmid is 0.');
+        } catch (invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid course module ID', $e->getMessage());
+        }
+
+        $this->assertSame(0, $DB->count_records('tiny_cursive_files', ['userid' => $user->id]));
+        $this->assertSame(0, $DB->count_records('tiny_cursive_comments', ['userid' => $user->id]));
+    }
+
+    /**
+     * Test write_local_to_json rejects negative and unknown cmids without PHP warnings.
+     */
+    public function test_write_local_to_json_rejects_invalid_and_unknown_cmid(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $payload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => 'a',
+                'keyCode' => 65,
+                'unixTimestamp' => 1700000000000,
+            ],
+        ]);
+
+        try {
+            cursive_json_func_data::write_local_to_json(
+                0,
+                'a',
+                65,
+                'keyDown',
+                -5,
+                'assign',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected invalid_parameter_exception for negative cmid.');
+        } catch (invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid course module ID', $e->getMessage());
+        }
+
+        $this->expectException(dml_missing_record_exception::class);
+        cursive_json_func_data::write_local_to_json(
+            0,
+            'a',
+            65,
+            'keyDown',
+            999999,
+            'assign',
+            'id_onlinetext_editor',
+            $payload,
+            'hello'
+        );
+    }
+
+    /**
+     * Test write_local_to_json enforces tiny/cursive:write in the module context and validates modulename.
+     */
+    public function test_write_local_to_json_enforces_write_capability_and_modulename(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+
+        $payload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => 'a',
+                'keyCode' => 65,
+                'unixTimestamp' => 1700000000000,
+            ],
+        ]);
+
+        // Mismatched modulename is rejected even for an enrolled student with write capability.
+        $this->setUser($student);
+        try {
+            cursive_json_func_data::write_local_to_json(
+                (int) $assign->cmid,
+                'a',
+                65,
+                'keyDown',
+                (int) $assign->cmid,
+                'forum',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected invalid_parameter_exception for mismatched modulename.');
+        } catch (invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid module name', $e->getMessage());
+        }
+
+        // Prohibiting tiny/cursive:write at the module context blocks capture writes.
+        $modcontext = \context_module::instance((int) $assign->cmid);
+        $studentrole = $DB->get_record('role', ['shortname' => 'student'], '*', MUST_EXIST);
+        assign_capability('tiny/cursive:write', CAP_PROHIBIT, $studentrole->id, $modcontext->id, true);
+
+        try {
+            cursive_json_func_data::write_local_to_json(
+                (int) $assign->cmid,
+                'a',
+                65,
+                'keyDown',
+                (int) $assign->cmid,
+                'assign',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected required_capability_exception when tiny/cursive:write is prohibited.');
+        } catch (required_capability_exception $e) {
+            $this->assertNotEmpty($e->getMessage());
+        }
+
+        $this->assertSame(0, $DB->count_records('tiny_cursive_files', ['userid' => $student->id]));
+        $this->assertSame(0, $DB->count_records('tiny_cursive_comments', ['userid' => $student->id]));
     }
 }

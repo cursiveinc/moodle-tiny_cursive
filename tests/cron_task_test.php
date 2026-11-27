@@ -63,6 +63,38 @@ final class cron_task_test extends advanced_testcase {
     }
 
     /**
+     * Test upload_student_json_cron skips records with cmid=0.
+     */
+    public function test_upload_student_json_cron_skips_zero_cmid(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        set_config('cursivetoken', 'dummy-test-token', 'tiny_cursive');
+
+        $fileid = $DB->insert_record('tiny_cursive_files', (object) [
+            'userid' => $user->id,
+            'cmid' => 0,
+            'modulename' => 'assign',
+            'resourceid' => 0,
+            'courseid' => 0,
+            'filename' => "{$user->id}_0_0_attempt.json",
+            'content' => '[{"event":"keyDown","key":"a","unixTimestamp":1700000000000}]',
+            'original_content' => 'a',
+            'timemodified' => time(),
+            'uploaded' => 0,
+            'questionid' => 0,
+        ]);
+
+        $task = new upload_student_json_cron();
+        ob_start();
+        $task->execute();
+        $output = ob_get_clean();
+
+        $this->assertStringContainsString("Skipping record {$fileid}: cmid 0 is missing or no longer exists.", $output);
+        $this->assertSame(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+    }
+
+    /**
      * Test post_upgrade_task metadata.
      */
     public function test_post_upgrade_task_name(): void {

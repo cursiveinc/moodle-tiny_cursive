@@ -1535,7 +1535,7 @@ class cursive_json_func_data extends external_api {
                 'key' => new external_value(PARAM_RAW, 'key detail', VALUE_DEFAULT, ""),
                 'keyCode' => new external_value(PARAM_INT, 'key code ', VALUE_DEFAULT, 0),
                 'event' => new external_value(PARAM_TEXT, 'event', VALUE_DEFAULT, 0),
-                'cmid' => new external_value(PARAM_INT, 'cmid', VALUE_DEFAULT, 0),
+                'cmid' => new external_value(PARAM_INT, 'cmid', VALUE_REQUIRED),
                 'modulename' => new external_value(PARAM_TEXT, 'Modulename', VALUE_DEFAULT, ""),
                 'editorid' => new external_value(PARAM_TEXT, 'editorid', VALUE_DEFAULT, ""),
                 'json_data' => new external_value(PARAM_RAW, 'JSON Data', VALUE_DEFAULT, ""),
@@ -1586,6 +1586,20 @@ class cursive_json_func_data extends external_api {
             ],
         );
 
+        if ((int) $params['cmid'] <= 0) {
+            throw new invalid_parameter_exception('Invalid course module ID.');
+        }
+
+        $cm = get_coursemodule_from_id(null, $params['cmid'], 0, false, MUST_EXIST);
+        $courseid = (int) $cm->course;
+        $context = context_module::instance($cm->id);
+        self::validate_context($context);
+        require_capability('tiny/cursive:write', $context);
+
+        if (!in_array($cm->modname, constants::NAMES, true) || $params['modulename'] !== $cm->modname) {
+            throw new invalid_parameter_exception('Invalid module name for course module.');
+        }
+
         if (
             $params['resourceId'] == 0 && $params['modulename'] !== 'forum' && $params['modulename'] !== 'oublog' &&
             $params['modulename'] !== 'pdfannotator' && $params['modulename'] !== 'diary'
@@ -1596,25 +1610,9 @@ class cursive_json_func_data extends external_api {
             // resourceid 0 and the entry_created observer reassigns it to the real diary_entries id.
         }
 
-        $courseid = 0;
-
         $userdata = [];
-        if ($params['cmid']) {
-            $cm = $DB->get_record('course_modules', ['id' => $params['cmid']], '*', MUST_EXIST);
-            $courseid = $cm->course;
-            $userdata["courseId"] = $courseid;
-            $params['courseId'] = $courseid;
-
-            // Get course context.
-            $context = context_module::instance($params['cmid']);
-            self::validate_context($context);
-            require_capability('tiny/cursive:write', $context);
-        } else {
-            $usercontext = context_user::instance($USER->id);
-            self::validate_context($usercontext);
-            require_capability('tiny/cursive:use', $usercontext);
-            $userdata["courseId"] = 0;
-        }
+        $userdata["courseId"] = $courseid;
+        $params['courseId'] = $courseid;
 
         if (!self::is_valid_capture_key($params['key'], true, true)) {
             throw new invalid_parameter_exception('Invalid capture key parameter.');
