@@ -1047,7 +1047,7 @@ final class externallib_test extends advanced_testcase {
     }
 
     /**
-     * Test workshop analytics authorize against the stored capture owner.
+     * Test workshop analytics enforce ownership against the target user across shared cmid captures.
      */
     public function test_get_workshop_submission_ownership(): void {
         global $CFG;
@@ -1056,48 +1056,143 @@ final class externallib_test extends advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $this->setAdminUser();
         $workshop = $this->getDataGenerator()->create_module('workshop', ['course' => $course->id]);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
         $student1 = $this->getDataGenerator()->create_user();
         $student2 = $this->getDataGenerator()->create_user();
+        $student3 = $this->getDataGenerator()->create_user();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($student1->id, $course->id, 'student');
         $this->getDataGenerator()->enrol_user($student2->id, $course->id, 'student');
+        $this->getDataGenerator()->enrol_user($student3->id, $course->id, 'student');
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $submissionid = 7001;
+
+        // Workshop submission captures use resourceid = cmid, so all students share the same tuple.
+        $resourceid = (int) $workshop->cmid;
         $this->create_analytics_capture(
             (int) $course->id,
             (int) $workshop->cmid,
             (int) $student1->id,
             'workshop',
-            $submissionid,
+            $resourceid,
+        );
+        $this->create_analytics_capture(
+            (int) $course->id,
+            (int) $workshop->cmid,
+            (int) $student2->id,
+            'workshop',
+            $resourceid,
         );
 
+        // Earliest-file student can read own data (with own userid or omitted/0 userid).
         $this->setUser($student1);
         $own = json_decode(cursive_json_func_data::get_workshop_submission(
-            $submissionid,
+            $resourceid,
             0,
             'workshop',
             (int) $workshop->cmid,
         ), true);
         $this->assertSame((int) $student1->id, (int) $own['data']['userid']);
 
-        $this->setUser($student2);
-        $this->assert_cross_user_access_denied(static function () use ($submissionid, $workshop): void {
+        $ownexplicit = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student1->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student1->id, (int) $ownexplicit['data']['userid']);
+
+        // Earliest-file student must not be able to request a peer's submission analytics.
+        $this->assert_cross_user_access_denied(static function () use ($resourceid, $student2, $workshop): void {
             cursive_json_func_data::get_workshop_submission(
-                $submissionid,
-                0,
+                $resourceid,
+                (int) $student2->id,
                 'workshop',
                 (int) $workshop->cmid,
             );
         });
 
-        $this->setUser($teacher);
-        $teacherresult = json_decode(cursive_json_func_data::get_workshop_submission(
-            $submissionid,
+        // Second student with no/0 userid gets only their own data, and cannot request peer data.
+        $this->setUser($student2);
+        $student2own = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
             0,
             'workshop',
             (int) $workshop->cmid,
         ), true);
-        $this->assertSame((int) $student1->id, (int) $teacherresult['data']['userid']);
+        $this->assertSame((int) $student2->id, (int) $student2own['data']['userid']);
+
+        $this->assert_cross_user_access_denied(static function () use ($resourceid, $student1, $workshop): void {
+            cursive_json_func_data::get_workshop_submission(
+                $resourceid,
+                (int) $student1->id,
+                'workshop',
+                (int) $workshop->cmid,
+            );
+        });
+
+        // Student without any capture gets empty data (fallback query must also filter by own userid).
+        $this->setUser($student3);
+        $student3empty = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            0,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertArrayNotHasKey('filename', $student3empty['data']);
+        $this->assertArrayNotHasKey('userid', $student3empty['data']);
+
+        $this->assert_cross_user_access_denied(static function () use ($resourceid, $student1, $workshop): void {
+            cursive_json_func_data::get_workshop_submission(
+                $resourceid,
+                (int) $student1->id,
+                'workshop',
+                (int) $workshop->cmid,
+            );
+        });
+
+        // Teacher with tiny/cursive:view can read any student's data, and missing student returns empty.
+        $this->setUser($teacher);
+        $teacherforstudent1 = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student1->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student1->id, (int) $teacherforstudent1['data']['userid']);
+
+        $teacherforstudent2 = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student2->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student2->id, (int) $teacherforstudent2['data']['userid']);
+
+        $teacherforstudent3 = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student3->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertArrayNotHasKey('filename', $teacherforstudent3['data']);
+        $this->assertArrayNotHasKey('userid', $teacherforstudent3['data']);
+
+        $teacherunspecified = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            0,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student1->id, (int) $teacherunspecified['data']['userid']);
+
+        // Reject mismatched modulename or non-workshop course module.
+        $this->expectException(invalid_parameter_exception::class);
+        cursive_json_func_data::get_workshop_submission(
+            (int) $assign->cmid,
+            (int) $student1->id,
+            'workshop',
+            (int) $assign->cmid,
+        );
     }
 
     /**

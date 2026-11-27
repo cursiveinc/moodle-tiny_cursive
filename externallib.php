@@ -2530,7 +2530,7 @@ class cursive_json_func_data extends external_api {
      * @param int|null $userid The ID of the user
      * @param string $modulename The module name
      * @param int $cmid The course module ID
-     * @return bool True if the submission was successfully retrieved
+     * @return string JSON encoded workshop submission data
      * @throws coding_exception
      * @throws dml_exception
      * @throws invalid_parameter_exception
@@ -2550,43 +2550,21 @@ class cursive_json_func_data extends external_api {
             ]
         );
 
-        $context = context_module::instance($params['cmid']);
+        $cm = get_coursemodule_from_id(null, $params['cmid'], 0, false, MUST_EXIST);
+        $context = context_module::instance($cm->id);
         self::validate_context($context);
         require_capability("tiny/cursive:write", $context);
 
-        $files = $DB->get_records(
-            'tiny_cursive_files',
-            [
-                'resourceid' => $params['resourceid'],
-                'cmid' => $params['cmid'],
-                'modulename' => $params['modulename'],
-            ],
-            'id ASC',
-            'id, userid',
-            0,
-            1,
-        );
-        $file = reset($files);
-        if (
-            $file && !has_capability('tiny/cursive:view', $context) &&
-                (int) $file->userid !== (int) $USER->id
-        ) {
-            throw new required_capability_exception($context, 'tiny/cursive:view', 'nopermissions', '');
+        if ($params['modulename'] !== 'workshop' || $cm->modname !== 'workshop') {
+            throw new invalid_parameter_exception('Invalid module name for course module.');
         }
 
-        $attempts = "SELECT uw.total_time_seconds, uw.word_count, uw.words_per_minute, uf.uploaded,
-                            uw.backspace_percent, uw.score, uw.copy_behavior, uf.resourceid,
-                            uf.modulename, uf.userid, uf.filename, uw.file_id, uw.user_agent,
-                            diff.meta AS effort_ratio
-                        FROM {tiny_cursive_files} uf
-                        LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
-                LEFT JOIN {tiny_cursive_writing_diff} diff ON uf.id = diff.file_id
-                     WHERE uf.resourceid = :resourceid
-                           AND uf.cmid = :cmid
-                           AND uf.modulename = :modulename";
-
-        if ($params['userid']) {
-            $attempts .= " AND uf.userid = :userid";
+        $canview = has_capability('tiny/cursive:view', $context);
+        if (!$canview) {
+            if (!empty($params['userid']) && (int) $params['userid'] !== (int) $USER->id) {
+                throw new required_capability_exception($context, 'tiny/cursive:view', 'nopermissions', '');
+            }
+            $params['userid'] = (int) $USER->id;
         }
 
         $sqlparams = [
@@ -2594,15 +2572,25 @@ class cursive_json_func_data extends external_api {
             'cmid' => $params['cmid'],
             'modulename' => $params['modulename'],
         ];
-        if ($params['userid']) {
-            $sqlparams['userid'] = $params['userid'];
-        }
+        $attempts = "SELECT uw.total_time_seconds, uw.word_count, uw.words_per_minute, uf.uploaded,
+                            uw.backspace_percent, uw.score, uw.copy_behavior, uf.resourceid,
+                            uf.modulename, uf.userid, uf.filename, uw.file_id, uw.user_agent,
+                            diff.meta AS effort_ratio
+                       FROM {tiny_cursive_files} uf
+                  LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
+                  LEFT JOIN {tiny_cursive_writing_diff} diff ON uf.id = diff.file_id
+                      WHERE uf.resourceid = :resourceid
+                        AND uf.cmid = :cmid
+                        AND uf.modulename = :modulename";
 
-        $data =
-        $DB->get_record_sql(
-            $attempts,
-            $sqlparams,
-        ) ?: new stdClass();
+        if (!empty($params['userid'])) {
+            $attempts .= " AND uf.userid = :userid";
+            $sqlparams['userid'] = (int) $params['userid'];
+        }
+        $attempts .= " ORDER BY uf.id ASC";
+
+        $records = $DB->get_records_sql($attempts, $sqlparams, 0, 1);
+        $data = reset($records) ?: new stdClass();
         if (isset($data->effort_ratio)) {
             $data->effort_ratio = intval(floatval($data->effort_ratio) * 100);
         }
@@ -2610,15 +2598,23 @@ class cursive_json_func_data extends external_api {
         $data['first_file'] = 0;
 
         if (!isset($data['filename'])) {
-            $sql = 'SELECT id as file_id, filename,userid, content
+            $fallbackparams = [
+                'resourceid' => $params['resourceid'],
+                'cmid' => $params['cmid'],
+                'modulename' => $params['modulename'],
+            ];
+            $sql = 'SELECT id AS file_id, filename, userid
                       FROM {tiny_cursive_files}
                      WHERE resourceid = :resourceid
-                            AND cmid = :cmid
-                            AND modulename = :modulename';
-            $filename = $DB->get_record_sql(
-                $sql,
-                ['resourceid' => $params['resourceid'], 'cmid' => $params['cmid'], 'modulename' => $params['modulename']],
-            );
+                       AND cmid = :cmid
+                       AND modulename = :modulename';
+            if (!empty($params['userid'])) {
+                $sql .= ' AND userid = :userid';
+                $fallbackparams['userid'] = (int) $params['userid'];
+            }
+            $sql .= ' ORDER BY id ASC';
+            $filenames = $DB->get_records_sql($sql, $fallbackparams, 0, 1);
+            $filename = reset($filenames);
 
             if ($filename) {
                 $data['filename'] = $filename->filename;
