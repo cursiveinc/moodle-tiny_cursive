@@ -212,7 +212,7 @@ export default class DocumentView {
                         titleColor: 'text-dark',
                         icon: this.moduleIcon,
                         title: this.replyingto,
-                        bodyHTML: replyPost.textContent.trim()
+                        bodyText: replyPost.textContent.trim()
                     })
                 );
             }
@@ -302,8 +302,8 @@ export default class DocumentView {
                     bg: 'bg-info',
                     titleColor: 'text-info',
                     icon: this.moduleIcon,
-                    title: ` ${instructionTitle.textContent}`,
-                    bodyHTML: instruction.textContent
+                    title: instructionTitle.textContent.trim(),
+                    bodyText: instruction.textContent
                 })
             );
         }
@@ -321,7 +321,7 @@ export default class DocumentView {
                     titleColor: 'text-dark',
                     icon: this.moduleIcon,
                     title: this.answeringto,
-                    bodyHTML: question.textContent
+                    bodyText: question.textContent
                 })
             );
         }
@@ -352,17 +352,24 @@ export default class DocumentView {
     }
 
     // Helper to create info boxes
-    createBox({bg, titleColor, icon, title, bodyHTML}) {
+    createBox({bg, titleColor, icon, title, bodyText, bodyHTML}) {
         const box = this.create('div');
         box.className = `tiny_cursive-fullpage-card ${bg}`;
 
         const heading = this.create('h4');
         heading.className = `tiny_cursive-fullpage-card-header ${titleColor} d-flex align-items-center`;
-        heading.innerHTML = `${icon} ${title}`;
+        heading.innerHTML = icon || '';
+        const titleSpan = this.create('span');
+        titleSpan.textContent = title ?? '';
+        heading.append(titleSpan);
 
         const body = this.create('div');
         body.className = `tiny_cursive-fullpage-card-body`;
-        body.innerHTML = bodyHTML;
+        if (bodyText !== undefined && bodyText !== null) {
+            body.textContent = bodyText;
+        } else if (bodyHTML !== undefined && bodyHTML !== null) {
+            body.innerHTML = bodyHTML;
+        }
 
         box.append(heading, body);
         return box;

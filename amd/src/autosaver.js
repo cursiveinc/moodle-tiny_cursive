@@ -177,9 +177,15 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
                             getString('pastewarning', 'tiny_cursive').then(str => alert(str));
                         } else {
                             if (pendingPasteContent) {
+                                const escapedPasteContent = String(pendingPasteContent)
+                                    .replace(/&/g, '&amp;')
+                                    .replace(/</g, '&lt;')
+                                    .replace(/>/g, '&gt;')
+                                    .replace(/"/g, '&quot;')
+                                    .replace(/'/g, '&#039;');
                                 editor.execCommand('Undo');
                                 editor.execCommand('mceInsertContent', false, {
-                                    content: pendingPasteContent,
+                                    content: escapedPasteContent,
                                     paste: true
                                 });
 
@@ -426,11 +432,12 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
 
             const isPaste = contentObj && typeof contentObj === 'object' && contentObj.paste === true;
 
-            let insertedContent = contentObj.content || contentObj;
-            let tempDiv = document.createElement('div');
-            tempDiv.innerHTML = insertedContent;
-            let text = tempDiv.textContent || tempDiv.innerText || '';
-            let pastedText = tempDiv.textContent || tempDiv.innerText || '';
+            const insertedContent = (contentObj && typeof contentObj === 'object')
+                ? (contentObj.content ?? '')
+                : (contentObj ?? '');
+            const parsedDoc = new DOMParser().parseFromString(String(insertedContent), 'text/html');
+            const text = parsedDoc.body?.textContent || '';
+            const pastedText = text;
 
             let position = getCaretPosition(true);
             editor.caretPosition = position.caretPosition;
