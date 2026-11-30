@@ -19,8 +19,12 @@ declare(strict_types=1);
 namespace tiny_cursive;
 
 use advanced_testcase;
+use core\task\manager;
+use curl;
+use moodle_exception;
 use tiny_cursive\constants;
 use tiny_cursive\helper;
+use tiny_cursive\task\verify_token;
 
 /**
  * Unit tests for helper and constants classes in tiny_cursive.
@@ -59,6 +63,94 @@ final class helper_test extends advanced_testcase {
         set_config('apiKey', 1, 'tiny_cursive');
         set_config('ApiSyncInterval', time() + 3600, 'tiny_cursive');
         $this->assertTrue(constants::has_api_key());
+    }
+
+    /**
+     * Test has_api_key returns cached state and queues background verification without blocking.
+     */
+    public function test_has_api_key_queues_task_and_survives_failures(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
+        require_once($CFG->libdir . '/filelib.php');
+
+        set_config('secretkey', 'valid_secret_key_123', 'tiny_cursive');
+        set_config('python_server', 'http://127.0.0.1:1', 'tiny_cursive');
+        set_config('apiKey', 1, 'tiny_cursive');
+        set_config('ApiSyncInterval', time() - 60, 'tiny_cursive');
+
+        // Expired interval: has_api_key() must return cached true immediately without HTTP I/O,
+        // advance ApiSyncInterval, and queue a single background verify_token task.
+        $this->assertTrue(constants::has_api_key());
+        $interval = (int) get_config('tiny_cursive', 'ApiSyncInterval');
+        $this->assertGreaterThan(time(), $interval);
+
+        $queued = manager::get_adhoc_tasks(verify_token::class);
+        $this->assertCount(1, $queued);
+
+        // Failing verification inside the task must preserve cached apiKey and interval.
+        curl::mock_response(false);
+        $task = reset($queued);
+        $this->assertNotEmpty($task->get_name());
+        $task->execute();
+        $this->assertDebuggingCalledCount(2);
+
+        $this->assertSame('1', (string) get_config('tiny_cursive', 'apiKey'));
+        $this->assertGreaterThan(time(), (int) get_config('tiny_cursive', 'ApiSyncInterval'));
+
+        // A second call within the interval must not fail, block, or queue another task.
+        $this->assertTrue(constants::has_api_key());
+        $this->assertCount(1, manager::get_adhoc_tasks(verify_token::class));
+    }
+
+    /**
+     * Test verify_token adhoc task refreshes cached apiKey when the service is reachable.
+     */
+    public function test_verify_token_task_refreshes_api_key(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/filelib.php');
+
+        set_config('secretkey', 'valid_secret_key_123', 'tiny_cursive');
+        set_config('python_server', 'https://api.example.test', 'tiny_cursive');
+        set_config('apiKey', 0, 'tiny_cursive');
+        set_config('ApiSyncInterval', time() - 60, 'tiny_cursive');
+
+        $this->assertFalse(constants::has_api_key());
+        $queued = manager::get_adhoc_tasks(verify_token::class);
+        $this->assertCount(1, $queued);
+
+        curl::mock_response(json_encode(['status' => true]));
+        $task = reset($queued);
+        $task->execute();
+
+        $this->assertTrue(constants::has_api_key());
+        $this->assertGreaterThan(time(), (int) get_config('tiny_cursive', 'ApiSyncInterval'));
+
+        // A subsequent rejection from the service updates the cached apiKey to falsy.
+        curl::mock_response(json_encode(['status' => false]));
+        $task->execute();
+        $this->assertFalse(constants::has_api_key());
+    }
+
+    /**
+     * Test cursive_approve_token guards empty server URL and throws moodle_exception on transport error.
+     */
+    public function test_cursive_approve_token_guards_and_errors(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
+        require_once($CFG->libdir . '/filelib.php');
+
+        set_config('secretkey', 'valid_secret_key_123', 'tiny_cursive');
+        set_config('python_server', '', 'tiny_cursive');
+        $this->assertSame('', cursive_approve_token());
+
+        set_config('python_server', 'https://api.example.test', 'tiny_cursive');
+        curl::mock_response(false);
+        $this->expectException(moodle_exception::class);
+        try {
+            cursive_approve_token();
+        } finally {
+            $this->assertDebuggingCalledCount(1);
+        }
     }
 
     /**

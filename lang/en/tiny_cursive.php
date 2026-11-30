@@ -384,6 +384,7 @@ $string['verbosity'] = 'Verbosity';
 $string['verbosity_des'] = 'This is a count of total activity in the form of key presses. This includes both additions and deletions to your overall text. Every part of the writing process through a keyboard contributes to this number.';
 $string['verified'] = "verified";
 $string['verified!'] = "not verified";
+$string['verifytokentask'] = 'Verify API token';
 $string['wad'] = "Writing Analytics Dashboard";
 $string['warning'] = 'You have no permissions to access the page.';
 $string['warningpayload'] = 'Something went wrong! or File not found!';

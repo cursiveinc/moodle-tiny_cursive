@@ -210,21 +210,22 @@ class constants {
     }
 
     /**
-     * Check if a valid API key exists for cursive functionality
+     * Check if a valid API key exists for cursive functionality.
+     *
+     * Reads the cached API key status without blocking on external network I/O.
+     * When the sync interval has expired, advances the interval and queues a
+     * background adhoc task to refresh the key.
      *
      * @return bool True if valid API key exists, false otherwise
      */
     public static function has_api_key() {
-        global $CFG;
-        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
-
-        $secret       = get_config('tiny_cursive', 'secretkey');
+        $secret       = trim((string) get_config('tiny_cursive', 'secretkey'));
         $apikey       = get_config('tiny_cursive', 'apiKey');
-        $syncinterval = get_config('tiny_cursive', 'ApiSyncInterval') ?: 0;
+        $syncinterval = (int) (get_config('tiny_cursive', 'ApiSyncInterval') ?: 0);
         $now          = time();
-        $nextsync     = strtotime('+5 minutes');
+        $nextsync     = $now + (5 * MINSECS);
 
-        if (empty($secret)) {
+        if ($secret === '') {
             if (!empty($apikey)) {
                 set_config('apiKey', false, 'tiny_cursive');
             }
@@ -235,18 +236,66 @@ class constants {
         }
 
         if ($syncinterval <= $now) {
-            $response = cursive_approve_token();
-            $data      = json_decode($response);
-            $newkey = (!empty($data->status) && $data->status) ? $data->status : false;
-
-            if ($newkey != boolval($apikey)) {
-                set_config('apiKey', $newkey, 'tiny_cursive');
-            }
+            // Advance the interval before queueing so concurrent requests do not stampede.
             set_config('ApiSyncInterval', $nextsync, 'tiny_cursive');
-            $apikey = $newkey;
+            if (trim((string) get_config('tiny_cursive', 'python_server')) !== '') {
+                \core\task\manager::queue_adhoc_task(new \tiny_cursive\task\verify_token(), true);
+            }
         }
 
         return boolval($apikey);
+    }
+
+    /**
+     * Refresh the cached API key status from the Cursive verification service.
+     *
+     * Advances ApiSyncInterval prior to the remote request and preserves the
+     * cached apiKey on transport errors or unexpected responses so transient
+     * outages do not cause repeated retries or break page rendering.
+     *
+     * @return bool The resulting cached API key state.
+     */
+    public static function refresh_api_key(): bool {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
+
+        $secret   = trim((string) get_config('tiny_cursive', 'secretkey'));
+        $apikey   = get_config('tiny_cursive', 'apiKey');
+        $nextsync = time() + (5 * MINSECS);
+
+        if ($secret === '') {
+            if (!empty($apikey)) {
+                set_config('apiKey', false, 'tiny_cursive');
+            }
+            set_config('ApiSyncInterval', $nextsync, 'tiny_cursive');
+            return false;
+        }
+
+        set_config('ApiSyncInterval', $nextsync, 'tiny_cursive');
+
+        if (trim((string) get_config('tiny_cursive', 'python_server')) === '') {
+            return boolval($apikey);
+        }
+
+        try {
+            $response = cursive_approve_token();
+        } catch (\moodle_exception $e) {
+            debugging('tiny_cursive: token verification failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            return boolval($apikey);
+        }
+
+        $data = json_decode((string) $response);
+        if (json_last_error() !== JSON_ERROR_NONE || !is_object($data) || !property_exists($data, 'status')) {
+            debugging('tiny_cursive: unexpected token verification response.', DEBUG_DEVELOPER);
+            return boolval($apikey);
+        }
+
+        $newkey = (!empty($data->status) && $data->status) ? $data->status : false;
+        if ($newkey != boolval($apikey)) {
+            set_config('apiKey', $newkey, 'tiny_cursive');
+        }
+
+        return boolval($newkey);
     }
 
 

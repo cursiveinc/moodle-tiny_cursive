@@ -483,17 +483,20 @@ function cursive_approve_token() {
 
     try {
         // Use Moodle's cURL library.
-        $token     = get_config('tiny_cursive', 'secretkey');
-        $remoteurl = get_config('tiny_cursive', 'python_server') . '/verify-token';
+        $token     = trim((string) get_config('tiny_cursive', 'secretkey'));
+        $server    = rtrim(trim((string) get_config('tiny_cursive', 'python_server')), '/');
         $moodleurl = $CFG->wwwroot;
 
-        if (empty($token)) {
+        if ($token === '' || $server === '') {
             return "";
         }
 
+        $remoteurl = $server . '/verify-token';
         $curl    = new curl();
         $options = [
             'CURLOPT_RETURNTRANSFER' => true,
+            'CURLOPT_CONNECTTIMEOUT' => 3,
+            'CURLOPT_TIMEOUT' => 5,
             'CURLOPT_HTTPHEADER' => [
                 'Authorization: Bearer ' . $token,
                 'X-Moodle-Url: ' . $moodleurl,
@@ -510,8 +513,13 @@ function cursive_approve_token() {
 
         $result = $curl->post($remoteurl, $postfields, $options);
 
-        if ($result === false) {
+        if ($result === false || $curl->get_errno()) {
             throw new moodle_exception('curlerror', 'tiny_cursive', '', null, $curl->error);
+        }
+
+        $httpcode = (int) ($curl->get_info()['http_code'] ?? 0);
+        if ($httpcode < 200 || $httpcode >= 300) {
+            throw new moodle_exception('curlerror', 'tiny_cursive', '', null, "HTTP {$httpcode}");
         }
     } catch (moodle_exception $e) {
         // Log the exception.
