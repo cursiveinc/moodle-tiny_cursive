@@ -319,6 +319,36 @@ function tiny_cursive_myprofile_navigation(core_user\output\myprofile\tree $tree
 }
 
 /**
+ * Validate and return the configured Cursive upload base URL.
+ *
+ * Requires an explicit https:// URL with a valid host. Plain http:// URLs are
+ * only permitted when Moodle developer debugging ($CFG->debugdeveloper) is enabled.
+ *
+ * @return string|null Normalized base URL without trailing slash, or null if invalid/unset.
+ */
+function tiny_cursive_get_upload_server_url(): ?string {
+    global $CFG;
+
+    $server = rtrim(trim((string) get_config('tiny_cursive', 'python_server')), '/');
+    if ($server === '' || filter_var($server, FILTER_VALIDATE_URL) === false) {
+        return null;
+    }
+
+    $parts = parse_url($server);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return null;
+    }
+
+    $scheme = strtolower($parts['scheme']);
+    $allowhttp = !empty($CFG->debugdeveloper);
+    if ($scheme !== 'https' && !($allowhttp && $scheme === 'http')) {
+        return null;
+    }
+
+    return $server;
+}
+
+/**
  * Uploads a file record using multipart form data
  *
  * @param stdClass $filerecord The file record object containing metadata
@@ -336,8 +366,17 @@ function tiny_cursive_upload_multipart_record($filerecord, $filenamewithfullpath
     $tempfilepath = null;
 
     try {
+        $server = tiny_cursive_get_upload_server_url();
+        if ($server === null) {
+            mtrace(
+                "[tiny_cursive] Upload skipped for record {$filerecord->id}: " .
+                'python_server must be configured as an https:// URL.'
+            );
+            return 'transient_failure';
+        }
+
         $token      = get_config('tiny_cursive', 'secretkey');
-        $remoteurl  = get_config('tiny_cursive', 'python_server') . "/upload_file";
+        $remoteurl  = $server . '/upload_file';
 
         $tempfilepath = make_temp_directory('tiny_cursive') . '/' . uniqid('upload_', true);
 

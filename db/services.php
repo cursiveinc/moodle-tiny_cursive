@@ -286,27 +286,12 @@ $functions = [
 $services = [
     'Cursive Json Service' => [
         'functions' => [
-            'tiny_cursive_get_module_list',
-            'tiny_cursive_user_comments',
-            'tiny_cursive_get_comment_link',
-            'tiny_cursive_user_list_submission_stats',
-            'tiny_cursive_approve_token',
-            'tiny_cursive_get_assign_comment_link',
-            'tiny_cursive_get_forum_comment_link',
-            'tiny_cursive_get_assign_grade_comment',
             'cursive_store_user_writing',
-            'tiny_cursive_get_reply_json',
-            'tiny_cursive_filtered_writing',
-            'tiny_cursive_get_writing_statistics',
             'cursive_store_writing_differences',
-            'tiny_cursive_get_writing_differences',
-            'tiny_cursive_generate_webtoken',
-            'tiny_cursive_write_local_to_json',
-            'tiny_cursive_get_config',
         ],
         'shortname' => 'cursive_json_service',
-        'downloadfiles' => 1, // Allow file downloads.
-        'uploadfiles' => 1, // Allow file uploads.
+        'downloadfiles' => 0,
+        'uploadfiles' => 0,
         'restrictedusers' => 0,
         'enabled' => 1,
         'timecreated' => time(), // Time the service was created.

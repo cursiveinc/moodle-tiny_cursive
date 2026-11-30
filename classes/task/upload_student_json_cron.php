@@ -62,29 +62,18 @@ class upload_student_json_cron extends scheduled_task {
             return;
         }
 
-        $adminuser = get_admin();
-        if (!$adminuser) {
-            mtrace('[tiny_cursive] Upload cron skipped: admin user not found.');
+        // Require an explicitly configured web-service token; never fall back to a
+        // primary admin's token automatically.
+        $wstoken = trim((string) get_config('tiny_cursive', 'cursivetoken'));
+        if ($wstoken === '') {
+            mtrace('[tiny_cursive] Upload cron skipped: no web service token configured (cursivetoken is empty).');
             return;
         }
 
-        // Use the configured token only when it is a non-empty value; otherwise fall
-        // back to the admin's external web service token.
-        $wstoken = trim((string) get_config('tiny_cursive', 'cursivetoken'));
-        if ($wstoken === '') {
-            $tokenrecord = $DB->get_record(
-                'external_tokens',
-                ['userid' => $adminuser->id, 'externalserviceid' => $service->id],
-                '*',
-                IGNORE_MULTIPLE
-            );
-            if ($tokenrecord && !empty($tokenrecord->token)) {
-                $wstoken = $tokenrecord->token;
-            }
-        }
-
-        if ($wstoken === '') {
-            mtrace('[tiny_cursive] Upload cron skipped: no web service token available.');
+        // Refuse to transmit writing captures or the web-service token unless
+        // python_server is an explicit https:// URL (or http:// under debugdeveloper).
+        if (tiny_cursive_get_upload_server_url() === null) {
+            mtrace('[tiny_cursive] Upload cron skipped: python_server must be an explicitly configured https:// URL.');
             return;
         }
 

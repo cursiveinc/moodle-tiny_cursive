@@ -19,6 +19,7 @@ declare(strict_types=1);
 namespace tiny_cursive;
 
 use advanced_testcase;
+use curl;
 use tiny_cursive\task\upload_student_json_cron;
 use tiny_cursive\task\post_upgrade_task;
 
@@ -70,6 +71,7 @@ final class cron_task_test extends advanced_testcase {
 
         $user = $this->getDataGenerator()->create_user();
         set_config('cursivetoken', 'dummy-test-token', 'tiny_cursive');
+        set_config('python_server', 'https://api.example.test', 'tiny_cursive');
 
         $fileid = $DB->insert_record('tiny_cursive_files', (object) [
             'userid' => $user->id,
@@ -92,6 +94,164 @@ final class cron_task_test extends advanced_testcase {
 
         $this->assertStringContainsString("Skipping record {$fileid}: cmid 0 is missing or no longer exists.", $output);
         $this->assertSame(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+    }
+
+    /**
+     * Test upload_student_json_cron skips and does not fall back to the admin token when cursivetoken is empty.
+     */
+    public function test_upload_student_json_cron_skips_empty_cursivetoken_without_admin_fallback(): void {
+        global $DB;
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $user = $this->getDataGenerator()->create_user();
+        $admin = get_admin();
+        $service = $DB->get_record('external_services', ['shortname' => 'cursive_json_service'], '*', MUST_EXIST);
+
+        // Even when an external token exists for the primary admin, empty cursivetoken must skip.
+        $DB->insert_record('external_tokens', (object) [
+            'token' => 'admin-secret-token-should-not-be-used',
+            'tokentype' => EXTERNAL_TOKEN_PERMANENT,
+            'userid' => $admin->id,
+            'externalserviceid' => $service->id,
+            'contextid' => \context_system::instance()->id,
+            'creatorid' => $admin->id,
+            'timecreated' => time(),
+        ]);
+
+        set_config('cursivetoken', '', 'tiny_cursive');
+        set_config('python_server', 'https://api.example.test', 'tiny_cursive');
+
+        $fileid = $DB->insert_record('tiny_cursive_files', (object) [
+            'userid' => $user->id,
+            'cmid' => (int) $assign->cmid,
+            'modulename' => 'assign',
+            'resourceid' => 1,
+            'courseid' => $course->id,
+            'filename' => "{$user->id}_1_{$assign->cmid}_attempt.json",
+            'content' => '[{"event":"keyDown","key":"a","unixTimestamp":1700000000000}]',
+            'original_content' => 'a',
+            'timemodified' => time(),
+            'uploaded' => 0,
+            'questionid' => 0,
+        ]);
+
+        $task = new upload_student_json_cron();
+        ob_start();
+        $task->execute();
+        $output = ob_get_clean();
+
+        $this->assertStringContainsString('Upload cron skipped: no web service token configured', $output);
+        $this->assertSame(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+    }
+
+    /**
+     * Test upload_student_json_cron refuses http:// python_server on non-dev sites and allows it in developer mode.
+     */
+    public function test_upload_student_json_cron_requires_https_unless_debugdeveloper(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/filelib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $user = $this->getDataGenerator()->create_user();
+
+        set_config('cursivetoken', 'dedicated-test-token', 'tiny_cursive');
+        set_config('python_server', 'http://api.example.test', 'tiny_cursive');
+        $CFG->debugdeveloper = false;
+
+        $fileid = $DB->insert_record('tiny_cursive_files', (object) [
+            'userid' => $user->id,
+            'cmid' => (int) $assign->cmid,
+            'modulename' => 'assign',
+            'resourceid' => 1,
+            'courseid' => $course->id,
+            'filename' => "{$user->id}_1_{$assign->cmid}_attempt.json",
+            'content' => '[{"event":"keyDown","key":"a","unixTimestamp":1700000000000}]',
+            'original_content' => 'a',
+            'timemodified' => time(),
+            'uploaded' => 0,
+            'questionid' => 0,
+        ]);
+
+        $task = new upload_student_json_cron();
+        ob_start();
+        $task->execute();
+        $output = ob_get_clean();
+
+        $this->assertStringContainsString(
+            'Upload cron skipped: python_server must be an explicitly configured https:// URL.',
+            $output
+        );
+        $this->assertSame(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+
+        // With developer debugging enabled, http:// is permitted.
+        $CFG->debugdeveloper = true;
+        curl::mock_response(json_encode(['status' => 'ok']));
+
+        ob_start();
+        $task->execute();
+        $devoutput = ob_get_clean();
+
+        $this->assertStringContainsString("Upload success for record {$fileid} (HTTP 200).", $devoutput);
+        $this->assertGreaterThan(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+    }
+
+    /**
+     * Test upload_student_json_cron uploads normally when dedicated token and HTTPS URL are configured.
+     */
+    public function test_upload_student_json_cron_succeeds_with_token_and_https(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/filelib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $user = $this->getDataGenerator()->create_user();
+
+        set_config('cursivetoken', 'dedicated-test-token', 'tiny_cursive');
+        set_config('python_server', 'https://api.example.test/', 'tiny_cursive');
+        $CFG->debugdeveloper = false;
+
+        $fileid = $DB->insert_record('tiny_cursive_files', (object) [
+            'userid' => $user->id,
+            'cmid' => (int) $assign->cmid,
+            'modulename' => 'assign',
+            'resourceid' => 1,
+            'courseid' => $course->id,
+            'filename' => "{$user->id}_1_{$assign->cmid}_attempt.json",
+            'content' => '[{"event":"keyDown","key":"a","unixTimestamp":1700000000000}]',
+            'original_content' => 'a',
+            'timemodified' => time(),
+            'uploaded' => 0,
+            'questionid' => 0,
+        ]);
+
+        curl::mock_response(json_encode(['status' => 'ok']));
+
+        $task = new upload_student_json_cron();
+        ob_start();
+        $task->execute();
+        $output = ob_get_clean();
+
+        $this->assertStringContainsString("Upload success for record {$fileid} (HTTP 200).", $output);
+        $this->assertGreaterThan(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+    }
+
+    /**
+     * Test cursive_json_service in db/services.php is limited to the two write-back callback functions.
+     */
+    public function test_cursive_json_service_least_privilege(): void {
+        global $CFG;
+
+        $services = [];
+        $functions = [];
+        require($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/db/services.php');
+
+        $this->assertArrayHasKey('Cursive Json Service', $services);
+        $this->assertSame(
+            ['cursive_store_user_writing', 'cursive_store_writing_differences'],
+            $services['Cursive Json Service']['functions']
+        );
     }
 
     /**
