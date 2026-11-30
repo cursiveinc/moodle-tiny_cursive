@@ -324,6 +324,28 @@ final class externallib_test extends advanced_testcase {
     }
 
     /**
+     * Test tiny/cursive:view declares RISK_PERSONAL and is not granted to students.
+     */
+    public function test_view_capability_risk_personal(): void {
+        global $CFG, $DB;
+
+        $capabilities = [];
+        require($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/db/access.php');
+        $definition = $capabilities['tiny/cursive:view'];
+
+        $this->assertSame(RISK_PERSONAL, $definition['riskbitmask']);
+        $this->assertSame('read', $definition['captype']);
+        $this->assertSame(CONTEXT_MODULE, $definition['contextlevel']);
+        $this->assertArrayHasKey('manager', $definition['archetypes']);
+        $this->assertArrayHasKey('editingteacher', $definition['archetypes']);
+        $this->assertArrayNotHasKey('student', $definition['archetypes']);
+        $this->assertSame(
+            RISK_PERSONAL,
+            (int) $DB->get_field('capabilities', 'riskbitmask', ['name' => 'tiny/cursive:view'], MUST_EXIST)
+        );
+    }
+
+    /**
      * Test cursive_get_analytics rejects invalid fileid or unauthorized access.
      */
     public function test_cursive_get_analytics_idor_prevention(): void {

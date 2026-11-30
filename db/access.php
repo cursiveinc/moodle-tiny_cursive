@@ -36,13 +36,13 @@ $capabilities = [
         'clonepermissionsfrom' => 'moodle/site:configwrite',
     ],
     'tiny/cursive:view' => [
+        'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [
             'manager' => CAP_ALLOW,
             'editingteacher' => CAP_ALLOW,
         ],
-
     ],
     'tiny/cursive:write' => [
         'captype' => 'write',
