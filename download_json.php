@@ -50,6 +50,13 @@ if (!$fname || !$filerow || !$filerow->content) {
     redirect(get_local_referer(false), get_string('filenotfound', 'tiny_cursive'));
 }
 
+\tiny_cursive\event\writing_json_downloaded::create_for_download(
+    context_module::instance($cmid),
+    (int) $filerow->id,
+    (int) $userid,
+    (int) $course->id,
+    (int) $cmid
+)->trigger();
 
 $filename = $filerow->modulename . " " . get_string('student_writing_statics', 'tiny_cursive') . "_" . uniqid() . ".json";
 

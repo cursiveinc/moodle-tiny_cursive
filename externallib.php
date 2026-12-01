@@ -253,7 +253,13 @@ class cursive_json_func_data extends external_api {
         $dataobject->timemodified = $params['timemodified'];
 
         try {
-            $DB->insert_record('tiny_cursive_comments', $dataobject);
+            $commentid = (int) $DB->insert_record('tiny_cursive_comments', $dataobject);
+            \tiny_cursive\event\comment_created::create_for_comment(
+                $context,
+                $commentid,
+                $params['modulename'],
+                (int) $params['resourceid']
+            )->trigger();
             return true;
         } catch (moodle_exception $e) {
             debugging($e->getMessage());
@@ -1065,9 +1071,16 @@ class cursive_json_func_data extends external_api {
             // Update or insert the record.
             if ($recordexists) {
                 $DB->update_record('tiny_cursive_user_writing', $data);
+                $recordid = (int) $data->id;
             } else {
-                $DB->insert_record('tiny_cursive_user_writing', $data);
+                $recordid = (int) $DB->insert_record('tiny_cursive_user_writing', $data);
             }
+
+            \tiny_cursive\event\user_writing_stored::create_for_record(
+                $recordid,
+                (int) $params['file_id'],
+                (int) $params['person_id']
+            )->trigger();
 
             // Return success status.
             return [
@@ -1360,9 +1373,15 @@ class cursive_json_func_data extends external_api {
         try {
             if ($recordexists) {
                 $DB->update_record('tiny_cursive_writing_diff', $record);
+                $recordid = (int) $record->id;
             } else {
-                $DB->insert_record('tiny_cursive_writing_diff', $record);
+                $recordid = (int) $DB->insert_record('tiny_cursive_writing_diff', $record);
             }
+
+            \tiny_cursive\event\writing_diff_stored::create_for_record(
+                $recordid,
+                (int) $params['fileid']
+            )->trigger();
 
             return [
                 'status' => get_string('success', 'tiny_cursive'),
@@ -1508,6 +1527,7 @@ class cursive_json_func_data extends external_api {
         if ($token) {
             set_config('cursivetoken', $token, 'tiny_cursive');
             unset_config('ApiSyncInterval', 'tiny_cursive');
+            \tiny_cursive\event\webtoken_generated::create_for_generation()->trigger();
         }
         return ['token' => $token];
     }
@@ -2212,7 +2232,15 @@ class cursive_json_func_data extends external_api {
             $record = new stdClass();
             $record->id = $params['file_id'];
             $record->uploaded = 0;
-            return $DB->update_record('tiny_cursive_files', $record);
+            $updated = $DB->update_record('tiny_cursive_files', $record);
+            if ($updated) {
+                \tiny_cursive\event\payload_resubmitted::create_for_file(
+                    $context,
+                    (int) $file->id,
+                    (int) $file->userid
+                )->trigger();
+            }
+            return $updated;
         } catch (dml_exception $e) {
             return false;
         }
@@ -2505,6 +2533,14 @@ class cursive_json_func_data extends external_api {
         }
         $DB->delete_records_select('tiny_cursive_comments', $commentselect, $commentconditions);
         $transaction->allow_commit();
+
+        \tiny_cursive\event\submission_data_deleted::create_for_deletion(
+            $context,
+            (int) $params['userid'],
+            (int) $params['courseid'],
+            (int) $params['cmid'],
+            count($fileids)
+        )->trigger();
 
         return true;
     }

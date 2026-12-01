@@ -67,4 +67,13 @@ foreach ($rows as $userrow) {
     $exportcsv->add_data($userrow);
 }
 
+$eventcontext = $moduleid > 0 ? context_module::instance($moduleid) : context_course::instance($courseid);
+\tiny_cursive\event\report_exported::create_for_export(
+    $eventcontext,
+    $courseid,
+    $moduleid,
+    $userid,
+    count($rows)
+)->trigger();
+
 $exportcsv->download_file();

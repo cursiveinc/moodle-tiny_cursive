@@ -153,6 +153,12 @@ if (!$table->is_downloading()) {
 }
 
 if ($scoped) {
+    if ($table->is_downloading()) {
+        \tiny_cursive\event\notice_report_exported::create_for_export(
+            $filters['mode'],
+            $download
+        )->trigger();
+    }
     $table->out(50, false);
 }
 
