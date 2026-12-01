@@ -138,6 +138,72 @@ final class externallib_test extends advanced_testcase {
     }
 
     /**
+     * Test disable_cursive uses constant DB writes regardless of course count, clears overrides, and emits an event.
+     */
+    public function test_disable_cursive_constant_writes_and_event(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
+
+        $this->setAdminUser();
+
+        $course1 = $this->getDataGenerator()->create_course();
+        $course2 = $this->getDataGenerator()->create_course();
+        set_config("cursive-{$course1->id}", '1', 'tiny_cursive');
+
+        $sink = $this->redirectEvents();
+        $this->assertTrue(cursive_json_func_data::disable_cursive(true));
+        $sink->close();
+
+        // Measure DB writes with 2 courses vs 17 courses; writes must remain constant (O(1)).
+        $sink = $this->redirectEvents();
+        $writesbefore1 = $DB->perf_get_writes();
+        $this->assertTrue(cursive_json_func_data::disable_cursive(false));
+        $writesfew = $DB->perf_get_writes() - $writesbefore1;
+        $events1 = $sink->get_events();
+        $sink->close();
+
+        $this->assertSame('0', get_config('tiny_cursive', 'disabledall'));
+        $this->assertFalse(get_config('tiny_cursive', "cursive-{$course1->id}"));
+        $this->assertTrue(tiny_cursive_status((int) $course1->id));
+        $this->assertTrue(tiny_cursive_status((int) $course2->id));
+        $this->assertCount(1, $events1);
+        $this->assertInstanceOf(\tiny_cursive\event\all_courses_status_updated::class, $events1[0]);
+        $this->assertFalse($events1[0]->other['disabled']);
+        $this->assertNotEmpty($events1[0]->get_description());
+        $this->assertNotEmpty($events1[0]::get_name());
+        $this->assertInstanceOf(\moodle_url::class, $events1[0]->get_url());
+
+        // Create many more courses and per-course overrides; DB write count must not scale with course count.
+        $extra = [];
+        for ($i = 0; $i < 15; $i++) {
+            $c = $this->getDataGenerator()->create_course();
+            $extra[] = $c;
+            set_config("cursive-{$c->id}", '0', 'tiny_cursive');
+        }
+
+        $sink = $this->redirectEvents();
+        $writesbefore2 = $DB->perf_get_writes();
+        $this->assertTrue(cursive_json_func_data::disable_cursive(true));
+        $writesmany = $DB->perf_get_writes() - $writesbefore2;
+        $events2 = $sink->get_events();
+        $sink->close();
+
+        $this->assertSame($writesfew, $writesmany);
+        $this->assertSame('1', get_config('tiny_cursive', 'disabledall'));
+        $this->assertFalse(tiny_cursive_status((int) $course1->id));
+        $this->assertFalse(tiny_cursive_status((int) $extra[0]->id));
+        $this->assertCount(1, $events2);
+        $this->assertInstanceOf(\tiny_cursive\event\all_courses_status_updated::class, $events2[0]);
+        $this->assertTrue($events2[0]->other['disabled']);
+
+        // Per-course override still takes precedence after a site-wide toggle.
+        set_config("cursive-{$course1->id}", '1', 'tiny_cursive');
+        $this->assertTrue(tiny_cursive_status((int) $course1->id));
+        $this->assertFalse(tiny_cursive_status((int) $course2->id));
+    }
+
+    /**
      * Test remove_student_submission prevents student deleting another user's records.
      */
     public function test_remove_student_submission_idor_prevention(): void {

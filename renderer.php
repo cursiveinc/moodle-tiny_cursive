@@ -229,10 +229,11 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $options[] = html_writer::tag('option', get_string('allcourses', 'tiny_cursive'), $allattributes);
         }
 
+        $disabledall = get_config('tiny_cursive', 'disabledall');
         foreach ($courses as $course) {
             $cursive = get_config('tiny_cursive', "cursive-$course->id");
 
-            if ($cursive == '1' || $cursive === false) {
+            if ($cursive == '1' || ($cursive === false && $disabledall !== '1')) {
                 $courseurl   = new moodle_url($baseurl, ['userid' => $userid, 'courseid' => $course->id]);
                 $cattributes = (isset($courseid) && $courseid == $course->id) ? ['value' => $courseurl,
                 'selected'   => 'selected'] : ['value' => $courseurl];
@@ -281,7 +282,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $courseid = $user->courseid;
             $lastupdate = $user->timemodified > $lastupdate ? $user->timemodified : $lastupdate;
             $cursive = get_config('tiny_cursive', "cursive-$courseid");
-            if ($cursive == '0') {
+            if ($cursive == '0' || ($cursive === false && $disabledall === '1')) {
                 continue;
             }
 

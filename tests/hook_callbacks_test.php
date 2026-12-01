@@ -128,6 +128,48 @@ final class hook_callbacks_test extends advanced_testcase {
 
         set_config("cursive-{$course->id}", 0, 'tiny_cursive');
         $this->assertFalse(tiny_cursive_status((int) $course->id));
+
+        // Site-wide disabledall flag applies when no per-course override exists.
+        unset_config("cursive-{$course->id}", 'tiny_cursive');
+        set_config('disabledall', '0', 'tiny_cursive');
+        $this->assertTrue(tiny_cursive_status((int) $course->id));
+
+        set_config("cursive-{$course->id}", '0', 'tiny_cursive');
+        $this->assertFalse(tiny_cursive_status((int) $course->id));
+
+        set_config('disabledall', '1', 'tiny_cursive');
+        unset_config("cursive-{$course->id}", 'tiny_cursive');
+        $this->assertFalse(tiny_cursive_status((int) $course->id));
+    }
+
+    /**
+     * Test that course settings form default reflects the site-wide disabledall flag unless overridden.
+     */
+    public function test_after_form_definition_reflects_site_wide_state(): void {
+        global $CFG, $PAGE;
+        require_once($CFG->libdir . '/formslib.php');
+        require_once($CFG->dirroot . '/course/edit_form.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $PAGE = new \moodle_page();
+        $PAGE->set_course($course);
+
+        $wrapper = $this->createMock(\course_edit_form::class);
+
+        set_config('disabledall', '0', 'tiny_cursive');
+        $mform1 = new \MoodleQuickForm('course_edit_form_enabled', 'post', '');
+        hook_callbacks::after_form_definition(new \core_course\hook\after_form_definition($wrapper, $mform1));
+        $this->assertSame('1', $mform1->getElement('cursive_status')->getValue()[0]);
+
+        set_config('disabledall', '1', 'tiny_cursive');
+        $mform2 = new \MoodleQuickForm('course_edit_form_disabled', 'post', '');
+        hook_callbacks::after_form_definition(new \core_course\hook\after_form_definition($wrapper, $mform2));
+        $this->assertSame('0', $mform2->getElement('cursive_status')->getValue()[0]);
+
+        set_config("cursive-{$course->id}", '1', 'tiny_cursive');
+        $mform3 = new \MoodleQuickForm('course_edit_form_override', 'post', '');
+        hook_callbacks::after_form_definition(new \core_course\hook\after_form_definition($wrapper, $mform3));
+        $this->assertSame('1', $mform3->getElement('cursive_status')->getValue()[0]);
     }
 
     /**

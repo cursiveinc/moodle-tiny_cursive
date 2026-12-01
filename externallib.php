@@ -2050,6 +2050,8 @@ class cursive_json_func_data extends external_api {
      * @return bool True if cursive was successfully disabled for all courses
      */
     public static function disable_cursive($disable) {
+        global $DB;
+
         $params = self::validate_parameters(
             self::disable_cursive_parameters(),
             [
@@ -2062,11 +2064,20 @@ class cursive_json_func_data extends external_api {
         require_capability('tiny/cursive:editsettings', $context);
 
         try {
-            $courses = get_courses();
-            $value = !$params['disable'];
-            foreach ($courses as $course) {
-                set_config("cursive-{$course->id}", $value, 'tiny_cursive');
-            }
+            $disabled = (bool) $params['disable'];
+
+            // Store one site-wide flag and clear per-course overrides so DB writes
+            // stay O(1) regardless of course count.
+            set_config('disabledall', $disabled ? '1' : '0', 'tiny_cursive');
+            $DB->delete_records_select(
+                'config_plugins',
+                'plugin = :plugin AND ' . $DB->sql_like('name', ':prefix'),
+                ['plugin' => 'tiny_cursive', 'prefix' => 'cursive-%']
+            );
+            \cache_helper::invalidate_by_definition('core', 'config', [], 'tiny_cursive');
+
+            \tiny_cursive\event\all_courses_status_updated::create_for_toggle($disabled)->trigger();
+
             return true;
         } catch (moodle_exception $e) {
             // Log error and return false if config update fails.

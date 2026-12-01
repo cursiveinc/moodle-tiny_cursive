@@ -126,6 +126,7 @@ $string['enter_numericvalue'] = 'Please enter numeric value';
 $string['enter_time'] = 'Enter time';
 $string['errorverifyingtoken'] = 'Error verifying token';
 $string['es'] = "Effort Score";
+$string['event_all_courses_status_updated'] = 'Cursive status updated for all courses';
 $string['event_notice_acknowledged'] = 'Data transparency notice acknowledged';
 $string['expand'] = "Hide Chart";
 $string['expandshow'] = "Show Chart";

@@ -187,6 +187,29 @@ class constants {
 
 
     /**
+     * Determine whether Cursive is enabled for a given course.
+     *
+     * Honours the global disabled kill-switch first, then any explicit per-course
+     * override (cursive-<courseid>), and otherwise falls back to the site-wide
+     * disabledall setting ('0' = enabled by default, '1' or unset = disabled).
+     *
+     * @param int $courseid The course ID to check.
+     * @return bool True if Cursive is enabled for the course, false otherwise.
+     */
+    public static function is_course_enabled(int $courseid): bool {
+        if (empty($courseid) || $courseid == SITEID || get_config('tiny_cursive', 'disabled')) {
+            return false;
+        }
+
+        $courseconfig = get_config('tiny_cursive', "cursive-{$courseid}");
+        if ($courseconfig !== false) {
+            return !empty($courseconfig);
+        }
+
+        return get_config('tiny_cursive', 'disabledall') === '0';
+    }
+
+    /**
      * Check if the cursive functionality is active for the current page/context
      *
      * @return bool True if cursive is active, false otherwise
@@ -202,7 +225,7 @@ class constants {
             $state = true;
         }
         // Condition changed for course participants list.
-        if ($PAGE->bodyid === array_keys(self::BODY_IDS)[5] && get_config('tiny_cursive', "cursive-$courseid")) {
+        if ($PAGE->bodyid === array_keys(self::BODY_IDS)[5] && self::is_course_enabled((int) $courseid)) {
             $state = true;
         }
 
