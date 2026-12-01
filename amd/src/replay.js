@@ -1028,13 +1028,13 @@ export default class Replay {
      * @returns {Object} Word start and end positions.
      */
     findMultiWordMatch(words, aiWords, targetPosition) {
-        let bestMatch = {start: -1, end: -1, score: -1, wordCount: 0, similarityScore: 0};
+        let bestMatch = {start: -1, end: -1, score: -1, similarityScore: 0};
 
         for (let i = 0; i < words.length; i++) {
             const matchResult = this.evaluateMultiWordSequence(words, aiWords, i, targetPosition);
 
-            if (matchResult.totalScore > bestMatch.score ||
-                (matchResult.totalScore === bestMatch.score &&
+            if (matchResult.score > bestMatch.score ||
+                (matchResult.score === bestMatch.score &&
                  matchResult.similarityScore > bestMatch.similarityScore)) {
                 bestMatch = matchResult;
             }
@@ -1062,7 +1062,7 @@ export default class Replay {
         }
 
         if (seqWords.length === 0) {
-            return {start: -1, end: -1, score: -1, wordCount: 0, similarityScore: 0};
+            return {start: -1, end: -1, score: -1, similarityScore: 0};
         }
 
         const similarityScore = this.calculateSequenceSimilarity(aiWords, seqWords);
@@ -1073,7 +1073,6 @@ export default class Replay {
             start: seqWords[0].start,
             end: seqWords[seqWords.length - 1].end,
             score: totalScore,
-            wordCount: seqWords.length,
             similarityScore: similarityScore
         };
     }
