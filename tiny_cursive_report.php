@@ -74,11 +74,24 @@ $mform = new user_report_form(null, [
 ], '', '', []);
 
 if ($formdata = $mform->get_data()) {
-    $courseid = (int) ($formdata->courseid ?? $courseid);
-    $moduleid = (int) ($formdata->moduleid ?? 0);
-    $userid   = (int) ($formdata->userid ?? 0);
-    $orderby  = $formdata->orderby ?? $orderby;
-    $access   = report_access::resolve_course_context($courseid, $moduleid);
+    $newcourseid = (int) ($formdata->courseid ?? $courseid);
+    $newmoduleid = (int) ($formdata->moduleid ?? 0);
+    $userid      = (int) ($formdata->userid ?? 0);
+    $orderby     = $formdata->orderby ?? $orderby;
+    if ($newcourseid !== $courseid) {
+        // Switching courses resets stale module/user filters from the previous course.
+        report_access::resolve_course_context($newcourseid, 0);
+        redirect(new moodle_url('/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php', [
+            'courseid' => $newcourseid,
+            'orderby'  => $orderby,
+            'xaxis'    => $xaxis,
+            'yaxis'    => $yaxis,
+        ]));
+    }
+    if ($newmoduleid !== $moduleid) {
+        $moduleid = $newmoduleid;
+        $access   = report_access::resolve_course_context($courseid, $moduleid);
+    }
 }
 
 $course = $access['course'];

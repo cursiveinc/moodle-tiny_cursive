@@ -28,6 +28,7 @@ namespace tiny_cursive\forms;
 use context_course;
 use moodleform;
 use tiny_cursive\constants;
+use tiny_cursive\local\report_access;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -47,32 +48,16 @@ class user_report_form extends moodleform {
      * Tiny cursive plugin user report form.
      */
     public function definition() {
-        // Start dropdowns of course, quiz and user email search field in mform.
-        global $PAGE;
         $mform = &$this->_form;
         $attributes = ['style' => 'width: 90%;'];
-        $courseid = $this->_customdata['courseid'];
-        $users = self::get_user($courseid);
-        $userid = $this->_customdata['userid'] ?? 0;
+        $courseid = (int) ($this->_customdata['courseid'] ?? 0);
+        $userid = (int) ($this->_customdata['userid'] ?? 0);
+        $users = self::get_user($courseid, 200, $userid);
         $modules = self::get_modules($courseid);
-        $options = ['multiple' => false, 'includefrontpage' => false];
         $module = $this->_customdata['moduleid'] ?? 0;
         $orderby = $this->_customdata['orderby'] ?? 'id';
 
-        if ($module) {
-            $options['modid'] = $module;
-        }
-
-        $courses = [];
-        $courselist = get_courses();
-
-        foreach ($courselist as $course) {
-            if ($course->id == SITEID) {
-                continue;
-            }
-
-            $courses[$course->id] = format_string($course->fullname);
-        }
+        $courses = self::get_courses_for_viewer($courseid);
 
         $mform->addElement(
             'select',
@@ -97,11 +82,8 @@ class user_report_form extends moodleform {
         }
 
         $mform->addElement('select', 'userid', get_string('userename', 'tiny_cursive'), $users, $attributes);
-        $mform->setType('userid', PARAM_TEXT);
-
-        if ($userid) {
-            $mform->setDefault('userid', $userid);
-        }
+        $mform->setType('userid', PARAM_INT);
+        $mform->setDefault('userid', $userid);
 
         $options = [
             'id'    => get_string('uid', 'tiny_cursive'),
@@ -117,10 +99,6 @@ class user_report_form extends moodleform {
         }
 
         $this->add_action_buttons(false, get_string('submit'));
-
-        if (!is_siteadmin()) {
-            $PAGE->requires->js_call_amd('tiny_cursive/user_report_addition', 'init', []);
-        }
     }
 
     /**
@@ -136,7 +114,7 @@ class user_report_form extends moodleform {
             if (!empty($mform->_submitValues['courseid'])) {
                 $data->courseid = clean_param($mform->_submitValues['courseid'], PARAM_INT);
             }
-            if (!empty($mform->_submitValues['userid'])) {
+            if (isset($mform->_submitValues['userid'])) {
                 $data->userid = clean_param($mform->_submitValues['userid'], PARAM_INT);
             }
             if (!empty($mform->_submitValues['moduleid'])) {
@@ -189,22 +167,106 @@ class user_report_form extends moodleform {
     }
 
     /**
-     * Tiny cursive plugin get all users.
+     * Return a bounded, formatted list of courses the current user may view in reports.
      *
-     * @param integer $courseid
-     * @return array
+     * Site admins receive up to $limit non-site courses (only id and fullname queried);
+     * other users receive only courses where they hold tiny/cursive:view.
+     *
+     * @param int $selectedcourseid Currently active course ID to ensure it stays present.
+     * @param int $limit Maximum number of courses to load (0 for unlimited).
+     * @return array<int, string> Map of courseid => formatted fullname.
      */
-    public static function get_user($courseid) {
+    public static function get_courses_for_viewer(int $selectedcourseid = 0, int $limit = 200): array {
+        global $DB;
 
-        $udetail = [];
+        $records = [];
+        if (is_siteadmin()) {
+            $records = $DB->get_records_select(
+                'course',
+                'id <> :siteid',
+                ['siteid' => SITEID],
+                'fullname ASC',
+                'id, fullname',
+                0,
+                $limit
+            );
+        } else {
+            $courseids = report_access::get_viewable_course_ids_for_user();
+            if ($selectedcourseid > 0 && $selectedcourseid !== (int) SITEID && !in_array($selectedcourseid, $courseids, true)) {
+                array_unshift($courseids, $selectedcourseid);
+            }
+            if ($limit > 0 && count($courseids) > $limit) {
+                $courseids = array_slice($courseids, 0, $limit);
+                if ($selectedcourseid > 0 && $selectedcourseid !== (int) SITEID && !in_array($selectedcourseid, $courseids, true)) {
+                    $courseids[count($courseids) - 1] = $selectedcourseid;
+                }
+            }
+            if (!empty($courseids)) {
+                $records = $DB->get_records_list('course', 'id', $courseids, 'fullname ASC', 'id, fullname');
+            }
+        }
 
-        $udetail[0] = get_string('alluser', 'tiny_cursive');
+        if ($selectedcourseid > 0 && $selectedcourseid !== (int) SITEID && !isset($records[$selectedcourseid])) {
+            $selected = $DB->get_record('course', ['id' => $selectedcourseid], 'id, fullname');
+            if ($selected) {
+                $records[$selectedcourseid] = $selected;
+            }
+        }
 
-        if (!empty($courseid)) {
-            // Use get_enrolled_users() function instead of raw SQL for better maintainability and security.
-            $users = get_enrolled_users(context_course::instance($courseid), '', 0, 'u.*', null, 0, 0, true);
-            foreach ($users as $user) {
-                $udetail[$user->id] = fullname($user);
+        $courses = [];
+        foreach ($records as $course) {
+            if ((int) $course->id === (int) SITEID) {
+                continue;
+            }
+            $context = context_course::instance((int) $course->id);
+            $courses[(int) $course->id] = format_string($course->fullname, true, ['context' => $context]);
+        }
+
+        return $courses;
+    }
+
+    /**
+     * Tiny cursive plugin get enrolled users for a course.
+     *
+     * Selects only the name fields needed for display and bounds the result set.
+     *
+     * @param int $courseid Course ID.
+     * @param int $limit Maximum number of enrolled users to return (0 for unlimited).
+     * @param int $selecteduserid Selected user ID to ensure inclusion even if beyond $limit.
+     * @return array<int, string>
+     */
+    public static function get_user($courseid, int $limit = 200, int $selecteduserid = 0) {
+        global $DB;
+
+        $udetail = [0 => get_string('alluser', 'tiny_cursive')];
+        $cid = (int) $courseid;
+        if ($cid <= 0 || $cid === (int) SITEID) {
+            return $udetail;
+        }
+
+        $context = context_course::instance($cid);
+        [$enrolledsql, $params] = get_enrolled_sql($context, '', 0, true);
+        $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+
+        $sql = "SELECT u.id, {$namefields}
+                  FROM {user} u
+                  JOIN ({$enrolledsql}) eu ON eu.id = u.id
+              ORDER BY u.lastname ASC, u.firstname ASC";
+
+        $users = $DB->get_records_sql($sql, $params, 0, $limit);
+        foreach ($users as $user) {
+            $udetail[(int) $user->id] = fullname($user);
+        }
+
+        if ($selecteduserid > 0 && !isset($udetail[$selecteduserid])) {
+            $selectedparams = $params + ['selecteduserid' => $selecteduserid];
+            $selectedsql = "SELECT u.id, {$namefields}
+                              FROM {user} u
+                              JOIN ({$enrolledsql}) eu ON eu.id = u.id
+                             WHERE u.id = :selecteduserid";
+            $selecteduser = $DB->get_record_sql($selectedsql, $selectedparams);
+            if ($selecteduser) {
+                $udetail[(int) $selecteduser->id] = fullname($selecteduser);
             }
         }
 
