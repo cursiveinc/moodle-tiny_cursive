@@ -116,15 +116,10 @@ function tiny_cursive_get_user_attempts_data(
                         FROM ($sql) subquery";
     $totalcount = $DB->count_records_sql($countsql, $params);
 
-    if ($limit) {
-        $sql .= " LIMIT " . $limit;
-        if ($page) {
-            $offset = $page * $limit;
-            $sql .= " OFFSET " . $offset;
-        }
-    }
+    $limitnum = max(0, (int) $limit);
+    $limitfrom = $limitnum > 0 ? max(0, (int) $page) * $limitnum : 0;
     try {
-        $res = $DB->get_records_sql($sql, $params);
+        $res = $DB->get_records_sql($sql, $params, $limitfrom, $limitnum);
     } catch (moodle_exception $e) {
         throw new moodle_exception('dmlreadexception', 'error', '', null, $e->getMessage());
     }

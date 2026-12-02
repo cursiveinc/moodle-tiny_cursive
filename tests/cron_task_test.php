@@ -261,4 +261,28 @@ final class cron_task_test extends advanced_testcase {
         $task = new post_upgrade_task();
         $this->assertNotEmpty($task->get_name());
     }
+
+    /**
+     * Test tiny_cursive_upload_multipart_record returns permanent_failure on empty content.
+     */
+    public function test_upload_multipart_record_empty_content_returns_permanent_failure(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
+
+        set_config('python_server', 'https://example.invalid', 'tiny_cursive');
+        set_config('secretkey', 'testsecret', 'tiny_cursive');
+
+        $filerecord = (object) [
+            'id' => 42,
+            'userid' => 7,
+            'content' => '',
+        ];
+
+        ob_start();
+        $status = tiny_cursive_upload_multipart_record($filerecord, '7_1_1_attempt.json', 'tok', '');
+        $output = ob_get_clean();
+
+        $this->assertSame('permanent_failure', $status);
+        $this->assertStringContainsString('Upload permanent failure for record 42: empty content.', $output);
+    }
 }

@@ -27,6 +27,9 @@ use moodle_exception;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class helper {
+    /** @var int Number of pending PDF Annotator captures processed per chunk. */
+    private const PDF_RELINK_CHUNK_SIZE = 100;
+
     /**
      * Validate access to a stored writing JSON download.
      *
@@ -158,36 +161,91 @@ class helper {
             $params['cmid'] = $cmid;
         }
 
-        // Read everything first: the rows are updated below.
-        $pending = $DB->get_records_sql($sql . " ORDER BY f.id ASC", $params);
+        // Process in keyset chunks so site-wide upgrade runs stay bounded in memory without
+        // keeping an open recordset across candidate reads and batch updates.
+        $lastid = 0;
+        do {
+            $chunkparams = $params + ['lastid' => $lastid];
+            $pending = $DB->get_records_sql(
+                $sql . " AND f.id > :lastid ORDER BY f.id ASC",
+                $chunkparams,
+                0,
+                self::PDF_RELINK_CHUNK_SIZE
+            );
+            if (!$pending) {
+                break;
+            }
+            $lastid = (int) end($pending)->id;
+            self::relink_pdfannotator_chunk($pending, $parkunmatched, $result);
+        } while (count($pending) === self::PDF_RELINK_CHUNK_SIZE);
+
+        return $result;
+    }
+
+    /**
+     * Matches and batch-updates one chunk of pending PDF Annotator captures.
+     *
+     * @param array $pending Pending tiny_cursive_files rows keyed by id
+     * @param bool $parkunmatched Move captures with no matching comment aside so they are not reused
+     * @param array $result Running counts keyed by 'linked' and 'parked'
+     * @return void
+     * @throws \dml_exception
+     */
+    private static function relink_pdfannotator_chunk(
+        array $pending,
+        bool $parkunmatched,
+        array &$result
+    ): void {
+        $lastactivities = [];
+        $groups = [];
+        $cmids = [];
+
         foreach ($pending as $file) {
             $lastactivity = self::get_capture_last_activity($file);
-            $candidates = $DB->get_records_sql(
-                "SELECT c.id, c.timecreated
-                   FROM {pdfannotator_comments} c
-                  WHERE c.userid = :userid AND c.pdfannotatorid = :instance
-                        AND c.timecreated >= :earliest AND c.timecreated <= :latest
-                        AND NOT EXISTS (
-                            SELECT 1
-                              FROM {tiny_cursive_files} linked
-                             WHERE linked.modulename = :modulename AND linked.cmid = :cmid
-                                   AND linked.resourceid = c.id
-                        )",
-                [
-                    'userid' => $file->userid,
-                    'instance' => $file->instance,
-                    'earliest' => $file->timemodified - constants::PDF_RELINK_BEFORE,
-                    'latest' => $lastactivity + constants::PDF_RELINK_AFTER,
-                    'modulename' => 'pdfannotator',
-                    'cmid' => $file->cmid,
-                ],
-            );
+            $lastactivities[(int) $file->id] = $lastactivity;
+            $earliest = (int) $file->timemodified - constants::PDF_RELINK_BEFORE;
+            $latest = $lastactivity + constants::PDF_RELINK_AFTER;
+            $groupkey = $file->userid . ':' . $file->instance;
+
+            if (!isset($groups[$groupkey])) {
+                $groups[$groupkey] = [
+                    'userid' => (int) $file->userid,
+                    'instance' => (int) $file->instance,
+                    'earliest' => $earliest,
+                    'latest' => $latest,
+                ];
+            } else {
+                $groups[$groupkey]['earliest'] = min($groups[$groupkey]['earliest'], $earliest);
+                $groups[$groupkey]['latest'] = max($groups[$groupkey]['latest'], $latest);
+            }
+            $cmids[(int) $file->cmid] = (int) $file->cmid;
+        }
+
+        $candidatesbygroup = self::fetch_pdfannotator_candidates($groups, array_values($cmids));
+
+        $usedcomments = [];
+        $fileupdates = [];
+        $commenttargets = [];
+
+        foreach ($pending as $file) {
+            $fileid = (int) $file->id;
+            $lastactivity = $lastactivities[$fileid];
+            $earliest = (int) $file->timemodified - constants::PDF_RELINK_BEFORE;
+            $latest = $lastactivity + constants::PDF_RELINK_AFTER;
+            $groupkey = $file->userid . ':' . $file->instance;
 
             $match = null;
-            foreach ($candidates as $candidate) {
+            foreach ($candidatesbygroup[$groupkey] ?? [] as $candidate) {
+                $candidateid = (int) $candidate->id;
+                if (isset($usedcomments[$candidateid])) {
+                    continue;
+                }
+                if ($candidate->timecreated < $earliest || $candidate->timecreated > $latest) {
+                    continue;
+                }
                 $distance = abs($candidate->timecreated - $lastactivity);
                 if ($match === null || $distance < $match['distance']) {
-                    $match = ['id' => (int) $candidate->id, 'distance' => $distance];
+                    $match = ['id' => $candidateid, 'distance' => $distance];
                 }
             }
 
@@ -197,17 +255,204 @@ class helper {
 
             // A parked capture gets a negative resourceid no comment can have, so the next
             // annotation starts a capture of its own instead of being appended to this one.
-            self::update_resource_id([
-                'userid' => $file->userid,
-                'modulename' => 'pdfannotator',
-                'courseid' => $file->courseid,
-                'cmid' => $file->cmid,
-                'resourceid' => $match === null ? -(int) $file->id : $match['id'],
-            ]);
-            $result[$match === null ? 'parked' : 'linked']++;
+            if ($match !== null) {
+                $usedcomments[$match['id']] = true;
+                $newresourceid = $match['id'];
+                $result['linked']++;
+            } else {
+                $newresourceid = -$fileid;
+                $result['parked']++;
+            }
+
+            $fileupdates[$fileid] = [
+                'resourceid' => $newresourceid,
+                'filename' => $file->userid . '_' . $newresourceid . '_' . $file->cmid . '_attempt.json',
+            ];
+
+            $commentkey = $file->userid . ':' . $file->courseid . ':' . $file->cmid;
+            $commenttargets[$commentkey] ??= [
+                'userid' => (int) $file->userid,
+                'courseid' => (int) $file->courseid,
+                'cmid' => (int) $file->cmid,
+                'resourceid' => $newresourceid,
+            ];
         }
 
-        return $result;
+        if ($fileupdates) {
+            self::batch_update_resource_ids('tiny_cursive_files', $fileupdates);
+            self::batch_update_pending_comments($commenttargets);
+        }
+    }
+
+    /**
+     * Fetches unlinked PDF Annotator candidate comments for all (userid, instance) groups in one query.
+     *
+     * @param array $groups Group metadata keyed by 'userid:instance'
+     * @param int[] $cmids Course module IDs represented in the chunk
+     * @return array Candidate comment arrays keyed by 'userid:instance'
+     * @throws \dml_exception
+     */
+    private static function fetch_pdfannotator_candidates(array $groups, array $cmids): array {
+        global $DB;
+
+        if (!$groups || !$cmids) {
+            return [];
+        }
+
+        $groupconditions = [];
+        $params = [];
+        $gidx = 0;
+        foreach ($groups as $group) {
+            $groupconditions[] = "(c.userid = :uid{$gidx} AND c.pdfannotatorid = :inst{$gidx}"
+                . " AND c.timecreated >= :early{$gidx} AND c.timecreated <= :late{$gidx})";
+            $params["uid{$gidx}"] = $group['userid'];
+            $params["inst{$gidx}"] = $group['instance'];
+            $params["early{$gidx}"] = $group['earliest'];
+            $params["late{$gidx}"] = $group['latest'];
+            $gidx++;
+        }
+
+        [$cminsql, $cmparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'lcm');
+        $params += $cmparams + ['linkedmod' => 'pdfannotator'];
+
+        $sql = "SELECT c.id, c.userid, c.pdfannotatorid, c.timecreated
+                  FROM {pdfannotator_comments} c
+                 WHERE (" . implode(' OR ', $groupconditions) . ")
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM {tiny_cursive_files} linked
+                        WHERE linked.cmid {$cminsql}
+                          AND linked.modulename = :linkedmod
+                          AND linked.resourceid = c.id
+                   )
+              ORDER BY c.id ASC";
+        $candidates = $DB->get_records_sql($sql, $params);
+
+        $grouped = [];
+        foreach ($candidates as $candidate) {
+            $groupkey = $candidate->userid . ':' . $candidate->pdfannotatorid;
+            $grouped[$groupkey][] = $candidate;
+        }
+        return $grouped;
+    }
+
+    /**
+     * Batch-updates pending tiny_cursive_comments rows for relinked or parked captures.
+     *
+     * @param array $commenttargets Target resource IDs keyed by 'userid:courseid:cmid'
+     * @return void
+     * @throws \dml_exception
+     */
+    private static function batch_update_pending_comments(array $commenttargets): void {
+        global $DB;
+
+        if (!$commenttargets) {
+            return;
+        }
+
+        $where = [];
+        $params = [];
+        $idx = 0;
+        foreach ($commenttargets as $target) {
+            $where[] = "(userid = :cuid{$idx} AND courseid = :ccourse{$idx} AND cmid = :ccmid{$idx})";
+            $params["cuid{$idx}"] = $target['userid'];
+            $params["ccourse{$idx}"] = $target['courseid'];
+            $params["ccmid{$idx}"] = $target['cmid'];
+            $idx++;
+        }
+
+        [$modinsql, $modparams] = $DB->get_in_or_equal(
+            ['pdfannotator', 'pdfannotator_autosave'],
+            SQL_PARAMS_NAMED,
+            'cmod'
+        );
+        $params += $modparams;
+
+        $pending = $DB->get_records_sql(
+            "SELECT id, userid, courseid, cmid
+               FROM {tiny_cursive_comments}
+              WHERE resourceid = 0
+                AND modulename {$modinsql}
+                AND (" . implode(' OR ', $where) . ")",
+            $params
+        );
+        if (!$pending) {
+            return;
+        }
+
+        $updates = [];
+        foreach ($pending as $comment) {
+            $key = $comment->userid . ':' . $comment->courseid . ':' . $comment->cmid;
+            if (isset($commenttargets[$key])) {
+                $updates[(int) $comment->id] = ['resourceid' => $commenttargets[$key]['resourceid']];
+            }
+        }
+        self::batch_update_resource_ids('tiny_cursive_comments', $updates);
+    }
+
+    /**
+     * Batch-updates resourceid (and optionally filename) using get_in_or_equal().
+     *
+     * @param string $table Database table name without prefix
+     * @param array $updates Map of record id => ['resourceid' => int, 'filename' => ?string]
+     * @return void
+     * @throws \dml_exception
+     */
+    private static function batch_update_resource_ids(string $table, array $updates): void {
+        global $DB;
+
+        if (!$updates) {
+            return;
+        }
+
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($updates), SQL_PARAMS_NAMED, 'rid');
+
+        $first = reset($updates);
+        $uniform = true;
+        foreach ($updates as $update) {
+            if (
+                $update['resourceid'] !== $first['resourceid']
+                || ($update['filename'] ?? null) !== ($first['filename'] ?? null)
+            ) {
+                $uniform = false;
+                break;
+            }
+        }
+
+        if ($uniform) {
+            $set = 'resourceid = :newresourceid';
+            $params = ['newresourceid' => $first['resourceid']] + $inparams;
+            if (isset($first['filename'])) {
+                $set .= ', filename = :newfilename';
+                $params['newfilename'] = $first['filename'];
+            }
+            $DB->execute("UPDATE {{$table}} SET {$set} WHERE id {$insql}", $params);
+            return;
+        }
+
+        $rescases = '';
+        $fnamecases = '';
+        $hasfilename = false;
+        $params = $inparams;
+        $idx = 0;
+        foreach ($updates as $id => $update) {
+            $rescases .= " WHEN id = :rcid{$idx} THEN :rval{$idx}";
+            $params["rcid{$idx}"] = $id;
+            $params["rval{$idx}"] = $update['resourceid'];
+            if (isset($update['filename'])) {
+                $hasfilename = true;
+                $fnamecases .= " WHEN id = :fnid{$idx} THEN :fval{$idx}";
+                $params["fnid{$idx}"] = $id;
+                $params["fval{$idx}"] = $update['filename'];
+            }
+            $idx++;
+        }
+
+        $set = "resourceid = CASE{$rescases} ELSE resourceid END";
+        if ($hasfilename) {
+            $set .= ", filename = CASE{$fnamecases} ELSE filename END";
+        }
+        $DB->execute("UPDATE {{$table}} SET {$set} WHERE id {$insql}", $params);
     }
 
     /**

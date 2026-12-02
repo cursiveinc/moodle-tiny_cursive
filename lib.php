@@ -382,8 +382,8 @@ function tiny_cursive_upload_multipart_record($filerecord, $filenamewithfullpath
 
         // Guard against empty/null content to prevent json_decode() deprecation warnings in PHP 8.1+.
         if (empty($filerecord->content)) {
-            echo "Skipping. Empty content in file record: " . $filerecord->id . "\n";
-            return false;
+            mtrace("[tiny_cursive] Upload permanent failure for record {$filerecord->id}: empty content.");
+            return 'permanent_failure';
         }
 
         $jsoncontent = json_decode($filerecord->content, true);

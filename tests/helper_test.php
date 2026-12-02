@@ -201,4 +201,45 @@ final class helper_test extends advanced_testcase {
         $comment = $DB->get_record('tiny_cursive_comments', ['userid' => $user->id, 'cmid' => (int) $assign->cmid]);
         $this->assertEquals(555, $comment->resourceid);
     }
+
+    /**
+     * Test tiny_cursive_get_user_attempts_data pagination via DML limitfrom/limitnum.
+     */
+    public function test_get_user_attempts_data_pagination(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/locallib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $user = $this->getDataGenerator()->create_user();
+
+        $fileids = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $fileids[] = (int) $DB->insert_record('tiny_cursive_files', (object) [
+                'userid' => $user->id,
+                'cmid' => (int) $assign->cmid,
+                'modulename' => 'assign',
+                'resourceid' => $i,
+                'courseid' => $course->id,
+                'filename' => "{$user->id}_{$i}_{$assign->cmid}_attempt.json",
+                'timemodified' => time() + $i,
+                'uploaded' => 0,
+            ]);
+        }
+
+        $page0 = tiny_cursive_get_user_attempts_data((int) $user->id, (int) $course->id, null, 'date', 0, 2);
+        $page1 = tiny_cursive_get_user_attempts_data((int) $user->id, (int) $course->id, null, 'date', 1, 2);
+        $page2 = tiny_cursive_get_user_attempts_data((int) $user->id, (int) $course->id, null, 'date', 2, 2);
+        $all = tiny_cursive_get_user_attempts_data((int) $user->id, (int) $course->id, null, 'date', 0, 0);
+
+        $this->assertSame(5, (int) $page0['count']);
+        $this->assertCount(2, $page0['data']);
+        $this->assertCount(2, $page1['data']);
+        $this->assertCount(1, $page2['data']);
+        $this->assertCount(5, $all['data']);
+
+        $this->assertSame([$fileids[0], $fileids[1]], array_values(array_map('intval', array_keys($page0['data']))));
+        $this->assertSame([$fileids[2], $fileids[3]], array_values(array_map('intval', array_keys($page1['data']))));
+        $this->assertSame([$fileids[4]], array_values(array_map('intval', array_keys($page2['data']))));
+    }
 }
