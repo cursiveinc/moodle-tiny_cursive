@@ -125,7 +125,7 @@ $PAGE->set_heading(get_string('tiny_cursive', 'tiny_cursive'));
 echo $OUTPUT->header();
 
 
-$axisbar = tiny_cursive_render_axis_selector_v2($xaxis, $yaxis);
+$axisbar = tiny_cursive_render_axis_selector($xaxis, $yaxis);
 
 
 $canvas = html_writer::tag('canvas', '', [

@@ -301,7 +301,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
                 $module->name .= ' / ' . format_string($questions[$user->questionid]->name);
             }
             $row      = [];
-            $row['modulename']   = $module ? $module->name : '';
+            $row['modulename']   = $module->name;
             $row['lastmodified'] = date("l jS \of F Y h:i:s A", $user->timemodified);
             $row['analytics']    = html_writer::div(
                 html_writer::span(

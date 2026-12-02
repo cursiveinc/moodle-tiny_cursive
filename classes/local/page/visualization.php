@@ -25,8 +25,6 @@
 namespace tiny_cursive\local\page;
 
 use html_writer;
-use moodle_url;
-use context_system;
 use stdClass;
 use tiny_cursive\constants;
 
@@ -46,34 +44,10 @@ class visualization {
     protected $courseid;
 
     /**
-     * Course module information.
-     * @var \course_modinfo
-     */
-    protected $modinfo;
-
-    /**
-     * The course object.
-     * @var stdClass
-     */
-    protected $course;
-
-    /**
      * The course module ID.
      * @var int
      */
     protected $cmid;
-
-    /**
-     * The type of module being visualized.
-     * @var string
-     */
-    protected $type;
-
-    /**
-     * The URL for the visualization page.
-     * @var moodle_url
-     */
-    protected $url;
 
     /**
      * The user ID being visualized.
@@ -87,28 +61,18 @@ class visualization {
      */
     protected $caption;
 
-    /** @var string Mustache template name for standalone rendering. */
-    public const TEMPLATE = 'visualisation';
-
     /**
      * Constructor.
      *
      * @param int    $courseid The ID of the course to visualize.
-     * @param string $type     The module type being visualized.
+     * @param string $type     Unused legacy module type parameter retained for caller compatibility.
      * @param int    $cmid     The course module ID.
      * @param int    $userid   The user ID (0 = all users).
      */
     public function __construct(int $courseid, string $type, $cmid, $userid) {
-        $this->type     = $type;
         $this->courseid = $courseid;
-        $this->course   = get_course($courseid);
         $this->cmid     = $cmid;
         $this->userid   = $userid;
-        $this->modinfo  = get_fast_modinfo($courseid);
-        $this->url      = new moodle_url(
-            '/lib/editor/tiny/plugins/cursive/visualization.php',
-            ['course' => $courseid]
-        );
     }
 
     /**
@@ -131,7 +95,6 @@ class visualization {
         $this->page_setup(
             $this->get_course_analytics($this->courseid, $this->cmid),
             constants::has_api_key(),
-            true,
             $xaxis,
             $yaxis
         );
@@ -144,31 +107,18 @@ class visualization {
      * so the JS module can apply them immediately on page load without waiting for
      * a user interaction.
      *
-     * @param array  $data      Visualisation data returned by get_course_analytics().
-     * @param bool   $status    Whether a valid API key is configured.
-     * @param bool   $onlychart True when embedded inside the report page (no page chrome).
-     * @param string $xaxis     Axis key for X.
-     * @param string $yaxis     Axis key for Y.
+     * @param array  $data   Visualisation data returned by get_course_analytics().
+     * @param bool   $status Whether a valid API key is configured.
+     * @param string $xaxis  Axis key for X.
+     * @param string $yaxis  Axis key for Y.
      */
     private function page_setup(
         $data,
         bool $status,
-        bool $onlychart,
         string $xaxis,
         string $yaxis
     ): void {
         global $PAGE;
-
-        if (!$onlychart) {
-            $PAGE->set_url($this->url);
-            $PAGE->set_context(context_system::instance());
-            $PAGE->set_title(get_string('data_visualization', 'tiny_cursive'));
-            $PAGE->navbar->add(
-                $this->course->shortname,
-                new moodle_url('/course/view.php', ['id' => $this->courseid])
-            );
-            $PAGE->navbar->add(get_string('data_visualization', 'tiny_cursive'), $this->url);
-        }
 
         // Hidden div acts as the server-side data store read by scatter_chart.js.
         echo html_writer::div('', 'hidden', [
@@ -308,120 +258,5 @@ class visualization {
         } else {
             return ['label' => 'Very high (1.3+)', 'color' => '#2E7D32'];
         }
-    }
-
-    /**
-     * Gets the active analytics type and generates filter data for each module.
-     *
-     * @param  string $type The module type to match as active.
-     * @return array        Array of filter data arrays with keys: link, state, name.
-     */
-    private function get_active_analytics_type(string $type): array {
-        $modules = array_values(array_unique(array_map(
-            function ($cm) use ($type) {
-                if (!in_array($cm->modname, constants::NAMES)) {
-                    return null;
-                }
-                $id     = array_values($this->get_multiple_mod($cm->modname))[0]['id'];
-                $filter = [
-                    'link'  => $this->generate_link(['name' => $cm->name, 'type' => $cm->modname, 'id' => $id]),
-                    'state' => ($cm->modname === $type) ? 'btn-outline-primary' : '',
-                    'name'  => ucfirst($cm->modname),
-                ];
-                return $filter;
-            },
-            array_filter($this->modinfo->get_cms(), function ($cm) {
-                return $cm->uservisible;
-            })
-        ), SORT_REGULAR));
-
-        return $modules;
-    }
-
-    /**
-     * Generates an absolute URL for a module link.
-     *
-     * @param  array  $mod Module parameters to merge into the current page URL.
-     * @return string      The generated URL string.
-     */
-    private function generate_link(array $mod): string {
-        global $PAGE;
-        $current = $PAGE->url->out(false);
-        unset($mod['name']);
-        $url = new moodle_url($current, $mod);
-        return $url->out(false);
-    }
-
-    /**
-     * Returns the full name of a module by its ID.
-     *
-     * @param  array    $mods Array of module data with keys: id, name, type.
-     * @param  int|null $id   Module ID to look up, or null to return the first entry.
-     * @return string         Module name, or empty string if not found.
-     */
-    private function get_mod_fullname(array $mods, $id): string {
-        if ($id) {
-            $matched = array_filter($mods, function ($m) use ($id) {
-                return $m['id'] == $id;
-            });
-            if (!empty($matched)) {
-                return array_values($matched)[0]['name'];
-            }
-        } else if (!empty($mods)) {
-            return array_values($mods)[0]['name'];
-        }
-        return '';
-    }
-
-    /**
-     * Returns all visible instances of a given module type for the course.
-     *
-     * @param  string $type Module type string (e.g. 'forum', 'assign').
-     * @return array        Array of arrays with keys: id, name, type.
-     */
-    private function get_multiple_mod(string $type): array {
-        return array_map(
-            function ($cm) use ($type) {
-                return ['id' => $cm->id, 'name' => $cm->name, 'type' => $type];
-            },
-            array_filter(
-                $this->modinfo->get_instances_of($type),
-                function ($cm) {
-                    return $cm->uservisible;
-                }
-            )
-        );
-    }
-
-    /**
-     * Adds link and active-state data to a set of module arrays.
-     *
-     * @param  array $mods Array of module data arrays.
-     * @param  int   $id   ID of the currently selected module.
-     * @return array       Modified array with 'link' and 'state' keys added.
-     */
-    private function prepare_mods(array $mods, int $id): array {
-        foreach ($mods as &$mod) {
-            $mod['link']  = $this->generate_link($mod);
-            $mod['state'] = ($mod['id'] == $id) ? 'btn-outline-primary' : '';
-        }
-        return $mods;
-    }
-
-    /**
-     * Prepares data for the full visualization page (non-embedded mode).
-     *
-     * @return array Data array with keys: filter, fullname, and optionally multiple.
-     */
-    private function prepare_data(): array {
-        $mods = $this->get_multiple_mod($this->type);
-        $data = ['filter' => $this->get_active_analytics_type($this->type)];
-
-        if (count($mods) > 1) {
-            $data['multiple'] = array_values($this->prepare_mods($mods, $this->cmid));
-        }
-        $data['fullname'] = $this->get_mod_fullname($mods, $this->cmid);
-
-        return $data;
     }
 }

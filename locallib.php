@@ -128,85 +128,6 @@ function tiny_cursive_get_user_attempts_data(
 }
 
 /**
- * Get user writing data from the database with pagination
- *
- * @param int $userid The user ID to get writing data for (0 for all users)
- * @param int $courseid The course ID to filter by (0 for all courses)
- * @param int $moduleid The module ID to filter by (0 for all modules)
- * @param string $orderby Field to order results by (id, name, email, date)
- * @param string $order Sort order (ASC or DESC)
- * @param int $perpage Number of records to skip (for pagination)
- * @param int $limit Maximum number of records to return
- * @return array Array containing total count and data records
- * @throws dml_exception
- */
-function tiny_cursive_get_user_writing_data(
-    $userid = 0,
-    $courseid = 0,
-    $moduleid = 0,
-    $orderby = 'id',
-    $order = 'ASC',
-    $perpage = '',
-    $limit = ''
-) {
-    global $DB;
-
-    $params = [];
-    $select = "SELECT uf.id AS fileid, u.id AS usrid, uw.id AS uniqueid,
-                      u.firstname, u.email, uf.courseid, uf.resourceid AS attemptid, uf.timemodified,
-                      uf.cmid AS cmid, uf.filename,
-                      uw.total_time_seconds AS total_time_seconds,
-                      uw.key_count AS key_count,
-                      uw.keys_per_minute AS keys_per_minute,
-                      uw.character_count AS character_count,
-                      uw.characters_per_minute AS characters_per_minute,
-                      uw.word_count AS word_count,
-                      uw.words_per_minute AS words_per_minute,
-                      uw.backspace_percent AS backspace_percent,
-                      uw.score AS score,
-                      uw.copy_behavior AS copy_behavior,
-                      uw.user_agent
-                FROM {tiny_cursive_files} uf
-                JOIN {user} u ON uf.userid = u.id
-           LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
-               WHERE uf.userid != ?";
-
-    $params[] = guest_user()->id; // Exclude user ID 1.
-
-    if ($userid != 0) {
-        $select .= " AND uf.userid = ?";
-        $params[] = $userid;
-    }
-    if ($courseid != 0) {
-        $select .= " AND uf.courseid = ?";
-        $params[] = $courseid;
-    }
-    if ($moduleid != 0) {
-        $select .= " AND uf.cmid = ?";
-        $params[] = $moduleid;
-    }
-
-    $select .= " ORDER BY ? ?";
-    $params[] =
-        $orderby === 'id' ? 'u.id' : ($orderby === 'name' ? 'u.firstname' : ($orderby === 'email' ? 'u.email' : 'uf.timemodified'));
-    $params[] = $order;
-
-    $totalcount = 0;
-    if ($limit) {
-        $getdetailcount = $DB->get_records_sql($select, $params);
-        $totalcount = count($getdetailcount);
-        $select .= " LIMIT ?, ?";
-        $params[] = $perpage;
-        $params[] = $limit;
-    }
-
-    $res = $DB->get_records_sql($select, $params);
-    $resncount = ['count' => $totalcount, 'data' => $res];
-
-    return $resncount;
-}
-
-/**
  * Get user profile data including total time and word count
  *
  * @param int $userid The ID of the user to get profile data for
@@ -383,89 +304,9 @@ function tiny_cursive_render_download_button($courseid, $moduleid, $userid) {
 
 
 /**
- * Renders the X-axis / Y-axis selector controls above the scatter chart.
+ * Renders the X-axis / Y-axis selector controls for the scatter chart.
  *
- * All visible text comes from lang strings so the UI is fully translatable.
- * The returned HTML is pure structure; behaviour is handled by the AMD module
- * tiny_cursive/scatter_chart.
- *
- * @param  string $xaxis  Currently selected X-axis key ('time'|'effort'|'words').
- * @param  string $yaxis  Currently selected Y-axis key ('time'|'effort'|'words').
- * @return string         HTML string ready for echo / html_writer composition.
- */
-function tiny_cursive_render_axis_selector(string $xaxis, string $yaxis): string {
-
-    // Axis choices: value => lang string key.
-    $axischoices = [
-        'time'   => 'axis_time',
-        'effort' => 'axis_effort',
-        'words'  => 'axis_words',
-    ];
-
-    // Build <option> lists for each select.
-    $xoptions = '';
-    $yoptions = '';
-    foreach ($axischoices as $value => $stringkey) {
-        $label = get_string($stringkey, 'tiny_cursive');
-
-        $xattrs = ['value' => $value];
-        if ($value === $xaxis) {
-            $xattrs['selected'] = 'selected';
-        }
-        if ($value === $yaxis) {
-            $xattrs['disabled'] = 'disabled';
-        }
-        $xoptions .= html_writer::tag('option', $label, $xattrs);
-
-        $yattrs = ['value' => $value];
-        if ($value === $yaxis) {
-            $yattrs['selected'] = 'selected';
-        }
-        if ($value === $xaxis) {
-            $yattrs['disabled'] = 'disabled';
-        }
-        $yoptions .= html_writer::tag('option', $label, $yattrs);
-    }
-
-    $xselect = html_writer::tag('select', $xoptions, [
-        'id'    => 'cursive-xaxis',
-        'name'  => 'xaxis',
-        'class' => 'custom-select custom-select-sm',
-    ]);
-
-    $yselect = html_writer::tag('select', $yoptions, [
-        'id'    => 'cursive-yaxis',
-        'name'  => 'yaxis',
-        'class' => 'custom-select custom-select-sm',
-    ]);
-
-    $xlabel = html_writer::tag('label', get_string('xaxis', 'tiny_cursive'), [
-        'for'   => 'cursive-xaxis',
-        'class' => 'mr-1 mb-0 font-weight-semibold text-nowrap',
-    ]);
-
-    $ylabel = html_writer::tag('label', get_string('yaxis', 'tiny_cursive'), [
-        'for'   => 'cursive-yaxis',
-        'class' => 'ml-3 mr-1 mb-0 font-weight-semibold text-nowrap',
-    ]);
-
-    $submitbtn = html_writer::tag('button', get_string('submit'), [
-        'id'    => 'cursive-axis-submit',
-        'type'  => 'button',
-        'class' => 'btn btn-primary btn-sm ml-3',
-    ]);
-
-    return html_writer::div(
-        $xlabel . $xselect . $ylabel . $yselect . $submitbtn,
-        'd-flex align-items-center mb-2 border rounded p-3 mb-3',
-        ['id' => 'cursive-axis-controls']
-    );
-}
-
-/**
- * Renders the X-axis / Y-axis selector controls for the scatter chart (version 2).
- *
- * This version returns only the inner control elements without a wrapping div,
+ * Returns only the inner control elements without a wrapping div,
  * allowing the calling page to apply its own container styling. All visible text
  * comes from lang strings so the UI is fully translatable.
  *
@@ -473,7 +314,7 @@ function tiny_cursive_render_axis_selector(string $xaxis, string $yaxis): string
  * @param  string $yaxis  Currently selected Y-axis key ('time'|'effort'|'words').
  * @return string         HTML string containing axis selector controls ready for composition.
  */
-function tiny_cursive_render_axis_selector_v2(string $xaxis, string $yaxis): string {
+function tiny_cursive_render_axis_selector(string $xaxis, string $yaxis): string {
 
     // Axis choices: value => lang string key.
     $axischoices = [
