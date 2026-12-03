@@ -260,22 +260,6 @@ export default class CursiveAutosave {
     }
 
     /**
-     * Toggles the visibility of the saved content dropdown
-     * @description Checks if the saved content dropdown is currently visible and either closes or opens it accordingly.
-     * If visible, calls closeSavedDropdown(). If hidden, calls openSavedDropdown().
-     */
-    toggleSavedDropdown() {
-        const dropdown = document.querySelector('#savedDropdown');
-        const isVisible = dropdown?.classList?.contains('show');
-
-        if (isVisible) {
-            this.closeSavedDropdown();
-        } else {
-            this.openSavedDropdown();
-        }
-    }
-
-    /**
      * Opens the saved content dropdown panel
      * @description Shows the saved content dropdown by adding the 'show' class and sets up an event listener
      * for the Escape key to allow closing the dropdown. This  is called when toggling the dropdown open.

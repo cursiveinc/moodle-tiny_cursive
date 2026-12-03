@@ -67,8 +67,6 @@ export default class Replay {
         this.aiEvents = [];
         this.currentAiIndex = 0;
         this.aiChars = [];
-        this.undoTimestamps = [];
-        this.undoChars = [];
 
         const element = document.getElementById(elementId);
         if (!element) {
@@ -82,7 +80,6 @@ export default class Replay {
                 this.processData(data);
                 this.totalEvents = this.logData.length;
                 this.identifyPasteEvents();
-                this.identifyUndoEvents();
                 if (this.controllerId && this.logData) {
                     this.constructController(this.controllerId);
                 }
@@ -388,8 +385,6 @@ export default class Replay {
         this.pasteTimestamps = [];
         let controlPressed = false;
         let metaPressed = false;
-        /* eslint-disable no-unused-vars */
-        let shiftPressed = false;
         let pasteCount = 0;
 
         for (let i = 0; i < this.logData.length; i++) {
@@ -399,8 +394,6 @@ export default class Replay {
                     controlPressed = true;
                 } else if (event.key === 'Meta') {
                     metaPressed = true;
-                } else if (event.key === 'Shift') {
-                    shiftPressed = true;
                 } else if ((event.key === 'v' || event.key === 'V') && (controlPressed || metaPressed)) {
                     if (this.pastedEvents[pasteCount]) {
                         const timestamp = event.normalizedTime || 0;
@@ -415,11 +408,9 @@ export default class Replay {
                     }
                     pasteCount++;
                     controlPressed = false;
-                    shiftPressed = false;
                     metaPressed = false;
                 } else {
                     controlPressed = false;
-                    shiftPressed = false;
                     metaPressed = false;
                 }
             }
@@ -441,39 +432,6 @@ export default class Replay {
                                      this.usercomments[index] || '';
             }
         });
-    }
-
-    /** @private */
-    identifyUndoEvents() {
-        this.undoTimestamps = [];
-        let controlPressed = false;
-        let metaPressed = false;
-        let undoCount = 0;
-
-        for (let i = 0; i < this.logData.length; i++) {
-            const event = this.logData[i];
-            if (event.event?.toLowerCase() === 'keydown') {
-                if (event.key === 'Control') {
-                    controlPressed = true;
-                } else if (event.key === 'Meta') {
-                    metaPressed = true;
-                } else if ((event.key === 'z' || event.key === 'Z') && (controlPressed || metaPressed)) {
-                    const timestamp = event.normalizedTime || 0;
-                    this.undoTimestamps.push({
-                        index: undoCount,
-                        time: timestamp,
-                        formattedTime: this.formatTime(timestamp),
-                        timestamp
-                    });
-                    undoCount++;
-                    controlPressed = false;
-                    metaPressed = false;
-                } else {
-                    controlPressed = false;
-                    metaPressed = false;
-                }
-            }
-        }
     }
 
     // Populate the paste events panel with navigation

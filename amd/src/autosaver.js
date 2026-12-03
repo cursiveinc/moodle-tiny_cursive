@@ -48,7 +48,6 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
     let assignSubmit = $('#id_submitbutton');
     var syncInterval = interval ? interval * 1000 : 10000; // Default: Sync Every 10s.
     var lastCaretPos = 1;
-    let aiContents = [];
     var isFullScreen = false;
     var user = null;
     let ur = window.location.href;
@@ -486,8 +485,6 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
                     srcElement: {baseURI: window.location.href}
                 });
             } else {
-                aiContents.push(text);
-
                 sendKeyEvent("aiInsert", {
                     key: "ai",
                     keyCode: 0,

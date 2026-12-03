@@ -87,7 +87,7 @@ export default class DocumentView {
         const replyId = url.searchParams.get("reply");
         const toggle = document.querySelector('#cursive-fullpagemode-sidebar-toggle');
         const timelimitBlock = this.getTimerBlock(this.module);
-        const headerInfo = this.getSidebarTitle();
+        const headerTitleText = this.getSidebarTitle();
         const progressBar = document.querySelector('.box.progress_bar');
 
         const courseName = document.querySelector('#page-navbar > nav > ol > li:nth-child(1) > a');
@@ -143,7 +143,7 @@ export default class DocumentView {
 
         const headerTitle = this.create('h3');
         headerTitle.className = 'mb-3 d-flex align-items-center';
-        headerTitle.textContent = `${headerInfo.title} ${this.details}`;
+        headerTitle.textContent = `${headerTitleText} ${this.details}`;
         headerTitle.style.fontWeight = '600';
 
         const headerIcon = document.querySelector('.page-header-image > div');
@@ -196,7 +196,7 @@ export default class DocumentView {
                     bg: 'bg-gray',
                     titleColor: 'text-dark',
                     icon: this.moduleIcon,
-                    title: `${this.getSidebarTitle().title} ${this.description}`,
+                    title: `${this.getSidebarTitle()} ${this.description}`,
                     bodyHTML: courseDes.innerHTML
                 })
             );
@@ -285,7 +285,7 @@ export default class DocumentView {
                     bg: 'bg-amber',
                     titleColor: 'text-dark',
                     icon: this.moduleIcon,
-                    title: `${this.getSidebarTitle().title} ${this.description}`,
+                    title: `${this.getSidebarTitle()} ${this.description}`,
                     bodyHTML: intro.innerHTML
                 })
             );
@@ -332,7 +332,7 @@ export default class DocumentView {
                     bg: 'bg-gray',
                     titleColor: 'text-dark',
                     icon: this.moduleIcon,
-                    title: `${this.getSidebarTitle().title} ${this.description}`,
+                    title: `${this.getSidebarTitle()} ${this.description}`,
                     bodyHTML: intro
                 })
             );
@@ -877,21 +877,21 @@ export default class DocumentView {
         const [assign, discus, quiz, lesson, workshop] = this.getText('sbTitle');
         switch (this.module) {
             case 'assign':
-                return {title: assign, icon: Icons.assignment};
+                return assign;
             case 'forum':
-                return {title: discus, icon: Icons.forum};
+                return discus;
             case 'lesson':
-                return {title: lesson, icon: Icons.forum};
+                return lesson;
             case 'quiz':
-                return {title: quiz, icon: Icons.quiz};
+                return quiz;
             case 'pdfannotator':
-                return {title: 'PDF Annotator', icon: Icons.pdfannotator};
+                return 'PDF Annotator';
             case 'workshop':
-                return {title: workshop, icon: Icons.pdfannotator};
+                return workshop;
             case 'diary':
-                return {title: 'Diary', icon: Icons.assignment};
+                return 'Diary';
             default:
-                return {title: 'Page', icon: Icons.quiz};
+                return 'Page';
         }
     }
 

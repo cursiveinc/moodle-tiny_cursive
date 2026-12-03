@@ -84,7 +84,7 @@ class hook_callbacks {
         $userrole = constants::is_teacher_admin($context) ? 'teacher_admin' : '';
 
         $plugins  = core_component::get_plugin_list('local');
-        $PAGE->requires->js_call_amd('tiny_cursive/settings', 'init', [constants::show_comments(), $userrole]);
+        $PAGE->requires->js_call_amd('tiny_cursive/settings', 'init', [$userrole]);
         // PDF capture relinking is required for data integrity and must not depend on the
         // optional student analytics view setting.
         if (

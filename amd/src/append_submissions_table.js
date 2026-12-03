@@ -28,8 +28,7 @@ define([
     "./replay",
     './analytic_button',
     './replay_button',
-    './analytic_events',
-    'core/str'], function(
+    './analytic_events'], function(
     $,
     AJAX,
     str,
@@ -37,8 +36,7 @@ define([
     Replay,
     analyticButton,
     replayButton,
-    AnalyticEvents,
-    Str
+    AnalyticEvents
 ) {
     const replayInstances = {};
     // eslint-disable-next-line camelcase
@@ -77,7 +75,7 @@ define([
             let parm = new URL(subUrl);
             let hTr = $('table#submissions thead').find('tr').get()[0];
 
-            Str.get_string('analytics', 'tiny_cursive')
+            str.get_string('analytics', 'tiny_cursive')
                 .then(analyticString => {
                     $(hTr).find('th').eq(3).after('<th class="header c4" scope="col">'
                         + analyticString + '<div class="commands">' +
@@ -136,7 +134,6 @@ define([
                         } catch (error) {
                             window.console.error('Error processing data:', error);
                         }
-                        return com.usercomment;
                     });
                     return true;
                 })

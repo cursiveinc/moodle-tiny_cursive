@@ -31,13 +31,12 @@
 define([
     "jquery",
     "core/ajax",
-    "core/str",
     "core/templates",
     "./replay",
     "./analytic_button",
     "./replay_button",
     "./analytic_events",
-], function($, AJAX, str, templates, Replay, analyticButton, replayButton, AnalyticEvents) {
+], function($, AJAX, templates, Replay, analyticButton, replayButton, AnalyticEvents) {
 
     const replayInstances = {};
 
@@ -55,12 +54,8 @@ define([
     };
 
     const diaryReport = {
-        init: function(scoreSetting, showcomment, hasApiKey) {
-            str.get_strings([
-                {key: "confidence_threshold", component: "tiny_cursive"},
-            ]).done(function() {
-                diaryReport.appendIndicators(scoreSetting, hasApiKey);
-            });
+        init: function(scoreSetting, _showcomment, hasApiKey) {
+            diaryReport.appendIndicators(scoreSetting, hasApiKey);
         },
 
         appendIndicators: function(scoreSetting, hasApiKey) {

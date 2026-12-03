@@ -28,7 +28,6 @@ export default {
     component,
     pluginName,
     iconUrl: M.util.image_url('cursive', 'tiny_cursive'),
-    iconSaving: M.util.image_url('rotate', 'tiny_cursive'),
     iconGrayUrl: M.util.image_url('cursive_gray', 'tiny_cursive'),
     tooltipCss: {
         display: 'block',
@@ -55,6 +54,5 @@ export default {
         lightOrange: 'rgba(255, 165, 0, 0.3)',
         Purple: 'rgb(139, 92, 246)',
         lineRed: 'rgb(255, 0, 0)',
-        lightPurple: 'rgb(139, 92, 246, 0.4)',
     }
 };
