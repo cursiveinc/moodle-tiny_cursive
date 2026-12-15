@@ -87,7 +87,15 @@ The report at `Site administration -> Reports -> Cursive notice acknowledgements
 **Retention on erasure.** GDPR data exports include the user's acknowledgements with the full wording they saw. Erasure requests clear every other Cursive table but deliberately leave the acknowledgement log and its wording snapshots in place: the record is the institution's evidence that a specific person was shown a specific wording on a specific date, which is exactly what it needs if that person later disputes the processing. GDPR Art. 17(3)(b) and (e) provide for retention where necessary to comply with a legal obligation or to establish, exercise or defend legal claims. Records are kept indefinitely unless you configure the retention period above, in which case the institution's own retention schedule applies.
 ### External data transmission
 
-Premium analytics sends captured writing data to the configured Cursive API when an administrator configures and enables that integration. The **Share site information after upgrades** setting separately sends the site's public URL, Moodle version, and Cursive plugin version to that API after installation or upgrade. Site-information sharing is enabled by default and can be explicitly disabled by an administrator.
+Premium analytics sends captured writing data to the configured Cursive API when an administrator configures and enables that integration. Specifically, the scheduled upload task (`upload_student_json_cron`) sends each captured writing JSON payload, original submission text, internal record/user identifiers, and the configured Moodle web-service token (`cursivetoken`, sent as `ws_token`) to `<python_server>/upload_file` over HTTPS (plain `http://` endpoints are refused unless Moodle developer debugging `$CFG->debugdeveloper` is enabled).
+
+**Why the web-service token is transmitted and what it can access:** The Cursive API uses `ws_token` to call back into Moodle's REST web service (`cursive_json_service`) and store computed analytics and writing-difference reports. `cursive_json_service` exposes only two callback functions:
+- `cursive_store_user_writing`
+- `cursive_store_writing_differences`
+
+If `cursivetoken` is not configured, uploads are skipped (the plugin does not fall back to another administrator token).
+
+The **Share site information after upgrades** setting separately sends the site's public URL, Moodle version, and Cursive plugin version to that API after installation or upgrade. Site-information sharing is enabled by default and can be explicitly disabled by an administrator.
 
 ## Supported Activity Modules
 

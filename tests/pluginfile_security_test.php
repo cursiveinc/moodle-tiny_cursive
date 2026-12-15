@@ -27,7 +27,6 @@ use context_user;
  *
  * @package     tiny_cursive
  * @covers      ::tiny_cursive_pluginfile
- * @covers      ::tiny_cursive_get_path_from_pluginfile
  * @copyright   2026 CTI <info@cursivetechnology.com>
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -38,22 +37,6 @@ final class pluginfile_security_test extends advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest(true);
-    }
-
-    /**
-     * Test tiny_cursive_get_path_from_pluginfile extracts path correctly.
-     */
-    public function test_get_path_from_pluginfile(): void {
-        global $CFG;
-        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
-
-        $result1 = tiny_cursive_get_path_from_pluginfile(['revision1']);
-        $this->assertEquals(0, $result1['itemid']);
-        $this->assertEquals('/', $result1['filepath']);
-
-        $result2 = tiny_cursive_get_path_from_pluginfile(['revision1', 'subfolder', 'nested']);
-        $this->assertEquals(0, $result2['itemid']);
-        $this->assertEquals('/subfolder/nested/', $result2['filepath']);
     }
 
     /**

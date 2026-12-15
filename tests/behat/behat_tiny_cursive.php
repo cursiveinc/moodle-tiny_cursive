@@ -120,7 +120,10 @@ require(['core/templates'], function(templates) {
         var preview = document.createElement('div');
         preview.id = 'tiny_cursive-pdf-preview';
         preview.innerHTML = html;
-        document.getElementById('region-main').appendChild(preview);
+        var host = document.getElementById('region-main')
+            || document.querySelector('.embedded-main, [role="main"]')
+            || document.body;
+        host.appendChild(preview);
         return html;
     }).catch(function(e) {
         window.console.error(e);
@@ -128,7 +131,9 @@ require(['core/templates'], function(templates) {
 });
 JS;
         $this->getSession()->executeScript($js);
-        $this->ensure_element_exists('#tiny_cursive-pdf-preview', 'css_element');
+        $this->spin(
+            fn() => (bool) $this->evaluate_script("return !!document.getElementById('tiny_cursive-pdf-preview');")
+        );
     }
 
     /**

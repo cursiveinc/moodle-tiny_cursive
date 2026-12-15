@@ -64,7 +64,6 @@ export default {
     stringCacheKey,
     precedingHeadingLevel,
     iconUrl: M.util.image_url('cursive', 'tiny_cursive'),
-    iconSaving: M.util.image_url('rotate', 'tiny_cursive'),
     iconGrayUrl: M.util.image_url('cursive_gray', 'tiny_cursive'),
     // Placement, size and colours live in styles.css (.tiny_cursive_state_tooltip); this only reveals it.
     tooltipCss: {
@@ -80,6 +79,5 @@ export default {
         lightOrange: 'rgba(255, 165, 0, 0.3)',
         Purple: 'rgb(139, 92, 246)',
         lineRed: 'rgb(255, 0, 0)',
-        lightPurple: 'rgb(139, 92, 246, 0.4)',
     }
 };

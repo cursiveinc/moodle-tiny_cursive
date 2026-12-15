@@ -24,12 +24,13 @@
 
 require('../../../../../config.php');
 
-require_login();
-
 $id     = required_param('id', PARAM_INT);
 $file   = required_param('file', PARAM_INT);
 $cmid   = required_param('cmid', PARAM_INT);
-$course = required_param('course', PARAM_INT);
 $qid    = optional_param('qid', 0, PARAM_INT);
-$page   = new \tiny_cursive\local\page\pdfexport($course, $cmid, $id, $qid, $file);
+
+[$course, $cm] = get_course_and_cm_from_cmid($cmid);
+require_login($course, false, $cm);
+
+$page   = new \tiny_cursive\local\page\pdfexport((int) $cm->course, $cmid, $id, $qid, $file);
 $page->download();

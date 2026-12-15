@@ -32,6 +32,7 @@ use core_component;
 use core_course\hook\after_form_definition;
 use core_course\hook\after_form_submission;
 use tiny_cursive\constants;
+
 use function array_key_exists;
 
 /**
@@ -79,11 +80,11 @@ class hook_callbacks {
             helper::relink_pending_pdfannotator_captures((int) $USER->id, (int) $cmid);
         }
 
-        $context  = context_course::instance($COURSE->id);
+        $context  = $cmid ? context_module::instance($cmid) : context_course::instance($COURSE->id);
         $userrole = constants::is_teacher_admin($context) ? 'teacher_admin' : '';
 
         $plugins  = core_component::get_plugin_list('local');
-        $PAGE->requires->js_call_amd('tiny_cursive/settings', 'init', [constants::show_comments(), $userrole]);
+        $PAGE->requires->js_call_amd('tiny_cursive/settings', 'init', [$userrole]);
         // PDF capture relinking is required for data integrity and must not depend on the
         // optional student analytics view setting.
         if (
@@ -164,6 +165,9 @@ class hook_callbacks {
         ]);
 
         $default = get_config('tiny_cursive', "cursive-$COURSE->id");
+        if ($default === false) {
+            $default = get_config('tiny_cursive', 'disabledall') === '0' ? '1' : '0';
+        }
         $mform->setDefault('cursive_status', $default);
     }
 
@@ -173,10 +177,11 @@ class hook_callbacks {
      * @param after_form_submission $hook The hook instance containing the form submission data
      */
     public static function after_form_submission(after_form_submission $hook) {
+        $data = $hook->get_data();
+        if (!isset($data->cursive_status) || empty($data->id)) {
+            return;
+        }
 
-        $courseid = $hook->get_data()->id;
-        $status   = $hook->get_data()->cursive_status ?? false;
-        $name     = "cursive-$courseid";
-        set_config($name, $status, 'tiny_cursive');
+        set_config("cursive-{$data->id}", $data->cursive_status, 'tiny_cursive');
     }
 }

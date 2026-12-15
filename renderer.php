@@ -22,7 +22,9 @@
  * @author kuldeep singh <mca.kuldeep.sekhon@gmail.com>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 use tiny_cursive\constants;
+
 /**
  * tiny_cursive_renderer
  */
@@ -161,16 +163,25 @@ class tiny_cursive_renderer extends plugin_renderer_base {
      * @param int $page Current page number for pagination
      * @param int $limit Number of records per page
      * @param string $baseurl Base URL for pagination links
+     * @param bool $allowallcourses Whether to include the all-courses selector option
      * @return void
      * @throws coding_exception
      * @throws dml_exception
      * @throws moodle_exception
      */
-    public function tiny_cursive_user_writing_report($users, $userprofile, $userid, $page = 0, $limit = 5, $baseurl = '') {
+    public function tiny_cursive_user_writing_report(
+        $users,
+        $userprofile,
+        $userid,
+        $page = 0,
+        $limit = 5,
+        $baseurl = '',
+        $allowallcourses = true
+    ) {
         global $CFG, $DB, $USER;
         require_once($CFG->dirroot . "/lib/editor/tiny/plugins/cursive/lib.php");
 
-        $courseid  = optional_param('courseid', 0, PARAM_INT);
+        $courseid  = optional_param('courseid', 0, PARAM_INT) ?: optional_param('course', 0, PARAM_INT);
         $totaltime = "0";
 
         $dwnldicon = $this->output->pix_icon(
@@ -206,21 +217,34 @@ class tiny_cursive_renderer extends plugin_renderer_base {
 
         if (is_siteadmin($USER->id)) {
             $courses = enrol_get_users_courses($userid, true, 'id, fullname, shortname', 'fullname ASC');
-        } else if ($USER->id != $userid) {
-            $courses = enrol_get_users_courses($USER->id, true, 'id, fullname, shortname', 'fullname ASC');
+        } else if ((int) $USER->id !== (int) $userid) {
+            $courses = array_filter(
+                enrol_get_users_courses($USER->id, true, 'id, fullname, shortname', 'fullname ASC'),
+                fn($c) => has_capability('tiny/cursive:view', context_course::instance((int) $c->id))
+            );
         } else {
             $courses = enrol_get_users_courses($USER->id, true, 'id, fullname, shortname', 'fullname ASC');
         }
 
+        if ($courseid > 0 && !isset($courses[$courseid])) {
+            $courses[$courseid] = get_course($courseid);
+        }
+
         // Course filter: a plain GET form (select + Go), so keyboard browsing never navigates by itself.
-        $courseoptions = [[
-            'value'    => 0,
-            'label'    => get_string('allcourses', 'tiny_cursive'),
-            'selected' => empty($courseid),
-        ]];
+        $courseoptions = [];
+        if ($allowallcourses) {
+            $courseoptions[] = [
+                'value'    => 0,
+                'label'    => get_string('allcourses', 'tiny_cursive'),
+                'selected' => empty($courseid),
+            ];
+        }
+
+        $disabledall = get_config('tiny_cursive', 'disabledall');
         foreach ($courses as $course) {
             $cursive = get_config('tiny_cursive', "cursive-$course->id");
-            if ($cursive == '1' || $cursive === false) {
+
+            if ($cursive == '1' || ($cursive === false && $disabledall !== '1')) {
                 $courseoptions[] = [
                     'value'    => $course->id,
                     'label'    => format_string($course->fullname),
@@ -269,7 +293,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $courseid = $user->courseid;
             $lastupdate = $user->timemodified > $lastupdate ? $user->timemodified : $lastupdate;
             $cursive = get_config('tiny_cursive', "cursive-$courseid");
-            if ($cursive == '0') {
+            if ($cursive == '0' || ($cursive === false && $disabledall === '1')) {
                 continue;
             }
 

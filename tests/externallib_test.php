@@ -20,6 +20,7 @@ namespace tiny_cursive;
 
 use advanced_testcase;
 use cursive_json_func_data;
+use dml_missing_record_exception;
 use invalid_parameter_exception;
 use required_capability_exception;
 
@@ -134,6 +135,72 @@ final class externallib_test extends advanced_testcase {
         $this->setAdminUser();
         $result = cursive_json_func_data::disable_cursive(true);
         $this->assertTrue($result);
+    }
+
+    /**
+     * Test disable_cursive uses constant DB writes regardless of course count, clears overrides, and emits an event.
+     */
+    public function test_disable_cursive_constant_writes_and_event(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
+
+        $this->setAdminUser();
+
+        $course1 = $this->getDataGenerator()->create_course();
+        $course2 = $this->getDataGenerator()->create_course();
+        set_config("cursive-{$course1->id}", '1', 'tiny_cursive');
+
+        $sink = $this->redirectEvents();
+        $this->assertTrue(cursive_json_func_data::disable_cursive(true));
+        $sink->close();
+
+        // Measure DB writes with 2 courses vs 17 courses; writes must remain constant (O(1)).
+        $sink = $this->redirectEvents();
+        $writesbefore1 = $DB->perf_get_writes();
+        $this->assertTrue(cursive_json_func_data::disable_cursive(false));
+        $writesfew = $DB->perf_get_writes() - $writesbefore1;
+        $events1 = $sink->get_events();
+        $sink->close();
+
+        $this->assertSame('0', get_config('tiny_cursive', 'disabledall'));
+        $this->assertFalse(get_config('tiny_cursive', "cursive-{$course1->id}"));
+        $this->assertTrue(tiny_cursive_status((int) $course1->id));
+        $this->assertTrue(tiny_cursive_status((int) $course2->id));
+        $this->assertCount(1, $events1);
+        $this->assertInstanceOf(\tiny_cursive\event\all_courses_status_updated::class, $events1[0]);
+        $this->assertFalse($events1[0]->other['disabled']);
+        $this->assertNotEmpty($events1[0]->get_description());
+        $this->assertNotEmpty($events1[0]::get_name());
+        $this->assertInstanceOf(\moodle_url::class, $events1[0]->get_url());
+
+        // Create many more courses and per-course overrides; DB write count must not scale with course count.
+        $extra = [];
+        for ($i = 0; $i < 15; $i++) {
+            $c = $this->getDataGenerator()->create_course();
+            $extra[] = $c;
+            set_config("cursive-{$c->id}", '0', 'tiny_cursive');
+        }
+
+        $sink = $this->redirectEvents();
+        $writesbefore2 = $DB->perf_get_writes();
+        $this->assertTrue(cursive_json_func_data::disable_cursive(true));
+        $writesmany = $DB->perf_get_writes() - $writesbefore2;
+        $events2 = $sink->get_events();
+        $sink->close();
+
+        $this->assertSame($writesfew, $writesmany);
+        $this->assertSame('1', get_config('tiny_cursive', 'disabledall'));
+        $this->assertFalse(tiny_cursive_status((int) $course1->id));
+        $this->assertFalse(tiny_cursive_status((int) $extra[0]->id));
+        $this->assertCount(1, $events2);
+        $this->assertInstanceOf(\tiny_cursive\event\all_courses_status_updated::class, $events2[0]);
+        $this->assertTrue($events2[0]->other['disabled']);
+
+        // Per-course override still takes precedence after a site-wide toggle.
+        set_config("cursive-{$course1->id}", '1', 'tiny_cursive');
+        $this->assertTrue(tiny_cursive_status((int) $course1->id));
+        $this->assertFalse(tiny_cursive_status((int) $course2->id));
     }
 
     /**
@@ -320,6 +387,28 @@ final class externallib_test extends advanced_testcase {
         $this->assertSame('write', $definition['captype']);
         $this->assertArrayHasKey('editingteacher', $definition['archetypes']);
         $this->assertArrayNotHasKey('student', $definition['archetypes']);
+    }
+
+    /**
+     * Test tiny/cursive:view declares RISK_PERSONAL and is not granted to students.
+     */
+    public function test_view_capability_risk_personal(): void {
+        global $CFG, $DB;
+
+        $capabilities = [];
+        require($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/db/access.php');
+        $definition = $capabilities['tiny/cursive:view'];
+
+        $this->assertSame(RISK_PERSONAL, $definition['riskbitmask']);
+        $this->assertSame('read', $definition['captype']);
+        $this->assertSame(CONTEXT_MODULE, $definition['contextlevel']);
+        $this->assertArrayHasKey('manager', $definition['archetypes']);
+        $this->assertArrayHasKey('editingteacher', $definition['archetypes']);
+        $this->assertArrayNotHasKey('student', $definition['archetypes']);
+        $this->assertSame(
+            RISK_PERSONAL,
+            (int) $DB->get_field('capabilities', 'riskbitmask', ['name' => 'tiny/cursive:view'], MUST_EXIST)
+        );
     }
 
     /**
@@ -669,6 +758,157 @@ final class externallib_test extends advanced_testcase {
         $this->assertIsArray($decoded);
     }
 
+    // Acceptance-criteria tests for the V-1 / V-2 / V-3 security fix
+    // (course-context capability check, clean error on bad id, PARAM_INT guard).
+
+    /**
+     * AC-1a: get_user_list — a user whose tiny/cursive:view is granted only at
+     * the module level (not the course level) must NOT be able to enumerate all
+     * enrolled users of the course.
+     *
+     * Before the fix the function called get_record('course_modules', IGNORE_MULTIPLE)
+     * and checked the capability on whatever module the DB returned first.
+     * A module-level-only grant on that module therefore passed the check while
+     * returning course-wide data — a broken-access-control bypass.
+     * After the fix the check is on context_course, so a module-only grant fails.
+     */
+    public function test_get_user_list_module_only_grant_is_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $gen    = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id]);
+        $user   = $gen->create_user();
+        $gen->enrol_user($user->id, $course->id, 'student'); // Enrolled without view capability.
+
+        // Grant tiny/cursive:view on the single module only (not the course).
+        $roleid = $gen->create_role();
+        assign_capability(
+            'tiny/cursive:view',
+            CAP_ALLOW,
+            $roleid,
+            \context_module::instance((int) $assign->cmid)->id,
+        );
+        role_assign($roleid, $user->id, \context_module::instance((int) $assign->cmid)->id);
+
+        $this->setUser($user);
+        $this->expectException(\required_capability_exception::class);
+        cursive_json_func_data::get_user_list(0, (int) $course->id);
+    }
+
+    /**
+     * AC-1b: get_module_list — same module-only grant must be refused for the
+     * course-wide module list, for the same reason as AC-1a.
+     */
+    public function test_get_module_list_module_only_grant_is_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $gen    = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id]);
+        $user   = $gen->create_user();
+        $gen->enrol_user($user->id, $course->id, 'student');
+
+        $roleid = $gen->create_role();
+        assign_capability(
+            'tiny/cursive:view',
+            CAP_ALLOW,
+            $roleid,
+            \context_module::instance((int) $assign->cmid)->id,
+        );
+        role_assign($roleid, $user->id, \context_module::instance((int) $assign->cmid)->id);
+
+        $this->setUser($user);
+        $this->expectException(\required_capability_exception::class);
+        cursive_json_func_data::get_module_list(0, (int) $course->id);
+    }
+
+    /**
+     * AC-1c: cursive_filtered_writing_func — module-only grant refused.
+     */
+    public function test_cursive_filtered_writing_module_only_grant_is_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $gen    = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id]);
+        $user   = $gen->create_user();
+        $gen->enrol_user($user->id, $course->id, 'student');
+
+        $roleid = $gen->create_role();
+        assign_capability(
+            'tiny/cursive:view',
+            CAP_ALLOW,
+            $roleid,
+            \context_module::instance((int) $assign->cmid)->id,
+        );
+        role_assign($roleid, $user->id, \context_module::instance((int) $assign->cmid)->id);
+
+        $this->setUser($user);
+        $this->expectException(\required_capability_exception::class);
+        cursive_json_func_data::cursive_filtered_writing_func((int) $course->id);
+    }
+
+    /**
+     * AC-2a: get_user_list with an unknown course id must throw a clean
+     * dml_missing_record_exception — not a PHP fatal / TypeError from
+     * accessing a property on false.
+     */
+    public function test_get_user_list_unknown_courseid_throws_clean_exception(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\dml_missing_record_exception::class);
+        cursive_json_func_data::get_user_list(0, 999999999);
+    }
+
+    /**
+     * AC-2b: get_module_list with an unknown course id — same clean exception.
+     */
+    public function test_get_module_list_unknown_courseid_throws_clean_exception(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\dml_missing_record_exception::class);
+        cursive_json_func_data::get_module_list(0, 999999999);
+    }
+
+    /**
+     * AC-2c: cursive_filtered_writing_func with an unknown course id — clean exception.
+     */
+    public function test_cursive_filtered_writing_unknown_courseid_throws_clean_exception(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\dml_missing_record_exception::class);
+        cursive_json_func_data::cursive_filtered_writing_func(999999999);
+    }
+
+    /**
+     * AC-3: cursive_filtered_writing_func with a non-numeric string id ("abc")
+     * must be rejected by validate_parameters() with invalid_parameter_exception
+     * before it reaches any database call.
+     *
+     * Before the fix the parameter was declared PARAM_TEXT so "abc" passed
+     * validate_parameters() and reached get_record(). After the fix it is
+     * PARAM_INT so the framework rejects it immediately.
+     */
+    public function test_cursive_filtered_writing_non_numeric_id_rejected(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $this->setAdminUser();
+        $this->expectException(\invalid_parameter_exception::class);
+        // Passing a string where PARAM_INT is declared must fail in validate_parameters().
+        cursive_json_func_data::cursive_filtered_writing_func('abc');
+    }
+
     /**
      * Test cursive_approve_token requires tiny/cursive:editsettings.
      */
@@ -895,7 +1135,7 @@ final class externallib_test extends advanced_testcase {
     }
 
     /**
-     * Test workshop analytics authorize against the stored capture owner.
+     * Test workshop analytics enforce ownership against the target user across shared cmid captures.
      */
     public function test_get_workshop_submission_ownership(): void {
         global $CFG;
@@ -904,48 +1144,143 @@ final class externallib_test extends advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $this->setAdminUser();
         $workshop = $this->getDataGenerator()->create_module('workshop', ['course' => $course->id]);
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
         $student1 = $this->getDataGenerator()->create_user();
         $student2 = $this->getDataGenerator()->create_user();
+        $student3 = $this->getDataGenerator()->create_user();
         $teacher = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($student1->id, $course->id, 'student');
         $this->getDataGenerator()->enrol_user($student2->id, $course->id, 'student');
+        $this->getDataGenerator()->enrol_user($student3->id, $course->id, 'student');
         $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
-        $submissionid = 7001;
+
+        // Workshop submission captures use resourceid = cmid, so all students share the same tuple.
+        $resourceid = (int) $workshop->cmid;
         $this->create_analytics_capture(
             (int) $course->id,
             (int) $workshop->cmid,
             (int) $student1->id,
             'workshop',
-            $submissionid,
+            $resourceid,
+        );
+        $this->create_analytics_capture(
+            (int) $course->id,
+            (int) $workshop->cmid,
+            (int) $student2->id,
+            'workshop',
+            $resourceid,
         );
 
+        // Earliest-file student can read own data (with own userid or omitted/0 userid).
         $this->setUser($student1);
         $own = json_decode(cursive_json_func_data::get_workshop_submission(
-            $submissionid,
+            $resourceid,
             0,
             'workshop',
             (int) $workshop->cmid,
         ), true);
         $this->assertSame((int) $student1->id, (int) $own['data']['userid']);
 
-        $this->setUser($student2);
-        $this->assert_cross_user_access_denied(static function () use ($submissionid, $workshop): void {
+        $ownexplicit = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student1->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student1->id, (int) $ownexplicit['data']['userid']);
+
+        // Earliest-file student must not be able to request a peer's submission analytics.
+        $this->assert_cross_user_access_denied(static function () use ($resourceid, $student2, $workshop): void {
             cursive_json_func_data::get_workshop_submission(
-                $submissionid,
-                0,
+                $resourceid,
+                (int) $student2->id,
                 'workshop',
                 (int) $workshop->cmid,
             );
         });
 
-        $this->setUser($teacher);
-        $teacherresult = json_decode(cursive_json_func_data::get_workshop_submission(
-            $submissionid,
+        // Second student with no/0 userid gets only their own data, and cannot request peer data.
+        $this->setUser($student2);
+        $student2own = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
             0,
             'workshop',
             (int) $workshop->cmid,
         ), true);
-        $this->assertSame((int) $student1->id, (int) $teacherresult['data']['userid']);
+        $this->assertSame((int) $student2->id, (int) $student2own['data']['userid']);
+
+        $this->assert_cross_user_access_denied(static function () use ($resourceid, $student1, $workshop): void {
+            cursive_json_func_data::get_workshop_submission(
+                $resourceid,
+                (int) $student1->id,
+                'workshop',
+                (int) $workshop->cmid,
+            );
+        });
+
+        // Student without any capture gets empty data (fallback query must also filter by own userid).
+        $this->setUser($student3);
+        $student3empty = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            0,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertArrayNotHasKey('filename', $student3empty['data']);
+        $this->assertArrayNotHasKey('userid', $student3empty['data']);
+
+        $this->assert_cross_user_access_denied(static function () use ($resourceid, $student1, $workshop): void {
+            cursive_json_func_data::get_workshop_submission(
+                $resourceid,
+                (int) $student1->id,
+                'workshop',
+                (int) $workshop->cmid,
+            );
+        });
+
+        // Teacher with tiny/cursive:view can read any student's data, and missing student returns empty.
+        $this->setUser($teacher);
+        $teacherforstudent1 = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student1->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student1->id, (int) $teacherforstudent1['data']['userid']);
+
+        $teacherforstudent2 = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student2->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student2->id, (int) $teacherforstudent2['data']['userid']);
+
+        $teacherforstudent3 = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            (int) $student3->id,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertArrayNotHasKey('filename', $teacherforstudent3['data']);
+        $this->assertArrayNotHasKey('userid', $teacherforstudent3['data']);
+
+        $teacherunspecified = json_decode(cursive_json_func_data::get_workshop_submission(
+            $resourceid,
+            0,
+            'workshop',
+            (int) $workshop->cmid,
+        ), true);
+        $this->assertSame((int) $student1->id, (int) $teacherunspecified['data']['userid']);
+
+        // Reject mismatched modulename or non-workshop course module.
+        $this->expectException(invalid_parameter_exception::class);
+        cursive_json_func_data::get_workshop_submission(
+            (int) $assign->cmid,
+            (int) $student1->id,
+            'workshop',
+            (int) $assign->cmid,
+        );
     }
 
     /**
@@ -1142,5 +1477,323 @@ final class externallib_test extends advanced_testcase {
         $this->assertArrayHasKey('userid', $config);
         $this->assertArrayHasKey('apikey_status', $config);
         $this->assertArrayHasKey('canbypasspaste', $config);
+    }
+
+    /**
+     * Test write_local_to_json rejects invalid payloads and oversized/markup keys while allowing valid events.
+     */
+    public function test_write_local_to_json_validates_capture_events(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_user();
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->setUser($student);
+
+        // Valid single-character '<' keystroke and Paste/mouseDown events succeed and escape tags in stored JSON.
+        $validevents = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => '<',
+                'keyCode' => 188,
+                'unixTimestamp' => 1700000000000,
+                'rePosition' => 0,
+                'extraUnexpectedProp' => 'strip-me',
+            ],
+            [
+                'event' => 'mouseDown',
+                'key' => null,
+                'unixTimestamp' => 1700000000100,
+                'rePosition' => 1,
+            ],
+            [
+                'event' => 'Paste',
+                'key' => 'v',
+                'unixTimestamp' => 1700000000200,
+                'pastedContent' => '<img src=x>',
+            ],
+            [
+                'event' => 'keyDown',
+                'key' => '👍🏽',
+                'keyCode' => 0,
+                'unixTimestamp' => 1700000000250,
+            ],
+        ]);
+
+        $originaltext = 'Checking replay output: x < y and <img/src=x/on>';
+        $filename = cursive_json_func_data::write_local_to_json(
+            (int) $assign->cmid,
+            '<',
+            188,
+            'keyDown',
+            (int) $assign->cmid,
+            'assign',
+            'id_onlinetext_editor',
+            $validevents,
+            $originaltext
+        );
+
+        $record = $DB->get_record('tiny_cursive_files', ['filename' => $filename], '*', MUST_EXIST);
+        $this->assertStringNotContainsString('<img', $record->content);
+        $this->assertStringNotContainsString('extraUnexpectedProp', $record->content);
+        $decoded = json_decode($record->content, true);
+        $this->assertCount(4, $decoded);
+        $this->assertSame('<', $decoded[0]['key']);
+        $this->assertSame('👍🏽', $decoded[3]['key']);
+        $this->assertArrayNotHasKey('extraUnexpectedProp', $decoded[0]);
+        $this->assertSame($originaltext, $record->original_content);
+
+        // Verify reply JSON and autosave endpoints return content with '<' without failing return validation.
+        $replyresult = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::cursive_get_reply_json_returns(),
+            cursive_json_func_data::cursive_get_reply_json($filename)
+        );
+        $this->assertSame(s($originaltext), $replyresult['original']);
+
+        // Legacy unescaped DB content with literal '<' is also re-encoded safely for PARAM_TEXT return validation.
+        $DB->set_field(
+            'tiny_cursive_files',
+            'content',
+            '[{"event":"Paste","key":"v","unixTimestamp":1700000000200,"pastedContent":"<img src=x>"}]',
+            ['id' => $record->id]
+        );
+        $legacyreply = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::cursive_get_reply_json_returns(),
+            cursive_json_func_data::cursive_get_reply_json($filename)
+        );
+        $this->assertStringNotContainsString('<img', $legacyreply['data']);
+        $this->assertSame('<img src=x>', json_decode($legacyreply['data'], true)[0]['pastedContent']);
+
+        $autosaveresult = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::get_autosave_content_returns(),
+            cursive_json_func_data::get_autosave_content(
+                (int) $assign->cmid,
+                'assign_autosave',
+                (int) $assign->cmid,
+                'id_onlinetext_editor',
+                $student->id,
+                $course->id
+            )
+        );
+        $autosaved = json_decode($autosaveresult, true);
+        $this->assertCount(1, $autosaved);
+        $this->assertSame($originaltext, $autosaved[0]['usercomment']);
+
+        // Verify comment-link endpoints encode '<' safely for PARAM_TEXT return validation.
+        $this->setUser($teacher);
+        $commentlinkjson = \core_external\external_api::clean_returnvalue(
+            cursive_json_func_data::get_assign_grade_comment_returns(),
+            cursive_json_func_data::get_assign_grade_comment((int) $student->id, 'assign_autosave', (int) $assign->cmid)
+        );
+        $commentlink = json_decode($commentlinkjson, true);
+        $this->assertIsArray($commentlink['usercomment']);
+        $this->assertSame($originaltext, $commentlink['usercomment'][0]['usercomment']);
+        $this->setUser($student);
+
+        // Reject event whose key contains markup / exceeds single char or known key name.
+        $markuppayload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => '<img src=x onerror=alert(1)>',
+                'unixTimestamp' => 1700000000300,
+            ],
+        ]);
+        try {
+            cursive_json_func_data::write_local_to_json(
+                (int) $assign->cmid,
+                'a',
+                65,
+                'keyDown',
+                (int) $assign->cmid,
+                'assign',
+                'id_onlinetext_editor',
+                $markuppayload,
+                'test'
+            );
+            $this->fail('Expected invalid_parameter_exception for markup key.');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('key', $e->getMessage());
+        }
+
+        // Reject event with unknown event name.
+        $badeventpayload = json_encode([
+            [
+                'event' => 'onload',
+                'key' => 'a',
+                'unixTimestamp' => 1700000000400,
+            ],
+        ]);
+        $this->expectException(\invalid_parameter_exception::class);
+        cursive_json_func_data::write_local_to_json(
+            (int) $assign->cmid,
+            'a',
+            65,
+            'keyDown',
+            (int) $assign->cmid,
+            'assign',
+            'id_onlinetext_editor',
+            $badeventpayload,
+            'test'
+        );
+    }
+
+    /**
+     * Test write_local_to_json rejects cmid=0 and writes no capture or autosave records.
+     */
+    public function test_write_local_to_json_rejects_zero_cmid(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $payload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => 'a',
+                'keyCode' => 65,
+                'unixTimestamp' => 1700000000000,
+            ],
+        ]);
+
+        try {
+            cursive_json_func_data::write_local_to_json(
+                0,
+                'a',
+                65,
+                'keyDown',
+                0,
+                'assign',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected invalid_parameter_exception when cmid is 0.');
+        } catch (invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid course module ID', $e->getMessage());
+        }
+
+        $this->assertSame(0, $DB->count_records('tiny_cursive_files', ['userid' => $user->id]));
+        $this->assertSame(0, $DB->count_records('tiny_cursive_comments', ['userid' => $user->id]));
+    }
+
+    /**
+     * Test write_local_to_json rejects negative and unknown cmids without PHP warnings.
+     */
+    public function test_write_local_to_json_rejects_invalid_and_unknown_cmid(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $payload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => 'a',
+                'keyCode' => 65,
+                'unixTimestamp' => 1700000000000,
+            ],
+        ]);
+
+        try {
+            cursive_json_func_data::write_local_to_json(
+                0,
+                'a',
+                65,
+                'keyDown',
+                -5,
+                'assign',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected invalid_parameter_exception for negative cmid.');
+        } catch (invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid course module ID', $e->getMessage());
+        }
+
+        $this->expectException(dml_missing_record_exception::class);
+        cursive_json_func_data::write_local_to_json(
+            0,
+            'a',
+            65,
+            'keyDown',
+            999999,
+            'assign',
+            'id_onlinetext_editor',
+            $payload,
+            'hello'
+        );
+    }
+
+    /**
+     * Test write_local_to_json enforces tiny/cursive:write in the module context and validates modulename.
+     */
+    public function test_write_local_to_json_enforces_write_capability_and_modulename(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+
+        $payload = json_encode([
+            [
+                'event' => 'keyDown',
+                'key' => 'a',
+                'keyCode' => 65,
+                'unixTimestamp' => 1700000000000,
+            ],
+        ]);
+
+        // Mismatched modulename is rejected even for an enrolled student with write capability.
+        $this->setUser($student);
+        try {
+            cursive_json_func_data::write_local_to_json(
+                (int) $assign->cmid,
+                'a',
+                65,
+                'keyDown',
+                (int) $assign->cmid,
+                'forum',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected invalid_parameter_exception for mismatched modulename.');
+        } catch (invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid module name', $e->getMessage());
+        }
+
+        // Prohibiting tiny/cursive:write at the module context blocks capture writes.
+        $modcontext = \context_module::instance((int) $assign->cmid);
+        $studentrole = $DB->get_record('role', ['shortname' => 'student'], '*', MUST_EXIST);
+        assign_capability('tiny/cursive:write', CAP_PROHIBIT, $studentrole->id, $modcontext->id, true);
+
+        try {
+            cursive_json_func_data::write_local_to_json(
+                (int) $assign->cmid,
+                'a',
+                65,
+                'keyDown',
+                (int) $assign->cmid,
+                'assign',
+                'id_onlinetext_editor',
+                $payload,
+                'hello'
+            );
+            $this->fail('Expected required_capability_exception when tiny/cursive:write is prohibited.');
+        } catch (required_capability_exception $e) {
+            $this->assertNotEmpty($e->getMessage());
+        }
+
+        $this->assertSame(0, $DB->count_records('tiny_cursive_files', ['userid' => $student->id]));
+        $this->assertSame(0, $DB->count_records('tiny_cursive_comments', ['userid' => $student->id]));
     }
 }

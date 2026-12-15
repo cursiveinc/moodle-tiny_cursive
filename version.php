@@ -24,11 +24,10 @@
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'tiny_cursive';
 $plugin->release   = '3.1.0';
-$plugin->version   = 2026101900;
+$plugin->version   = 2026111100;
 $plugin->requires  = 2024042200;
 $plugin->maturity  = MATURITY_STABLE;

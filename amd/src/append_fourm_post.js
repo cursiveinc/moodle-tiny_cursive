@@ -20,11 +20,10 @@
  * @author kuldeep singh <mca.kuldeep.sekhon@gmail.com>
  */
 
-define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./analytic_button",
+define(["jquery", "core/ajax", "core/templates", "./replay", "./analytic_button",
     "./replay_button", "./analytic_events"], function(
     $,
     AJAX,
-    str,
     templates,
     Replay,
     analyticButton,
@@ -54,16 +53,10 @@ define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./anal
     };
 
     var usersTable = {
-        init: function(scoreSetting, showcomment, hasApiKey) {
-            str
-                .get_strings([
-                    {key: "field_require", component: "tiny_cursive"},
-                ])
-                .done(function() {
-                    usersTable.getToken(scoreSetting, showcomment, hasApiKey);
-                });
+        init: function(scoreSetting, _showcomment, hasApiKey) {
+            usersTable.getToken(scoreSetting, hasApiKey);
         },
-        getToken: function(scoreSetting, showcomment, hasApiKey) {
+        getToken: function(scoreSetting, hasApiKey) {
             $('#page-mod-forum-discuss, #page-mod-forum-view').find('[data-region="post"]').get().forEach(function(entry) {
 
                 var ids = entry.dataset.postId;
