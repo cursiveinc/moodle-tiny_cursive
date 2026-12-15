@@ -65,6 +65,7 @@ if (!in_array($yaxis, $allowedaxes) || $yaxis === $xaxis) {
 $limit   = 5;
 
 $access = report_access::resolve_course_context($courseid, $moduleid);
+$PAGE->set_context(context_system::instance());
 
 $mform = new user_report_form(null, [
     'courseid' => $courseid,
@@ -116,7 +117,6 @@ $PAGE->requires->js_call_amd(
     ['', constants::has_api_key(), get_config('tiny_cursive', 'json_download')]
 );
 
-$PAGE->set_context(context_system::instance());
 // A distinct title per report page (2.4.2): the course name identifies this tab.
 $pagetitle = isset($course)
     ? get_string('report_title_course', 'tiny_cursive', format_string($course->fullname))
