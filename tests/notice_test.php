@@ -88,7 +88,6 @@ final class notice_test extends \advanced_testcase {
         set_config('notice_enabled', 0, 'tiny_cursive');
         $this->setUser($user);
         $this->assertFalse(notice::is_required_for_current_user());
-        $this->assertSame(notice::STATE_NOTREQUIRED, notice::get_user_state($user->id));
 
         set_config('notice_enabled', 1, 'tiny_cursive');
 
@@ -101,7 +100,6 @@ final class notice_test extends \advanced_testcase {
         // A real user who has not acknowledged.
         $this->setUser($user);
         $this->assertTrue(notice::is_required_for_current_user());
-        $this->assertSame(notice::STATE_PENDING, notice::get_user_state($user->id));
 
         // Same user, a page without capture.
         global $PAGE;
@@ -112,7 +110,6 @@ final class notice_test extends \advanced_testcase {
         // After acknowledging.
         notice::record_acknowledgement((int) $USER->id);
         $this->assertFalse(notice::is_required_for_current_user());
-        $this->assertSame(notice::STATE_ACKNOWLEDGED, notice::get_user_state($user->id));
     }
 
     /**

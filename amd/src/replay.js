@@ -68,8 +68,6 @@ export default class Replay {
         this.aiEvents = [];
         this.currentAiIndex = 0;
         this.aiChars = [];
-        this.undoTimestamps = [];
-        this.undoChars = [];
 
         const element = document.getElementById(elementId);
         if (!element) {
@@ -85,7 +83,6 @@ export default class Replay {
                 this.processData(data);
                 this.totalEvents = this.logData.length;
                 this.identifyPasteEvents();
-                this.identifyUndoEvents();
                 if (this.controllerId && this.logData) {
                     this.constructController(this.controllerId);
                 }
@@ -593,8 +590,6 @@ export default class Replay {
         this.pasteTimestamps = [];
         let controlPressed = false;
         let metaPressed = false;
-        /* eslint-disable no-unused-vars */
-        let shiftPressed = false;
         let pasteCount = 0;
 
         for (let i = 0; i < this.logData.length; i++) {
@@ -604,8 +599,6 @@ export default class Replay {
                     controlPressed = true;
                 } else if (event.key === 'Meta') {
                     metaPressed = true;
-                } else if (event.key === 'Shift') {
-                    shiftPressed = true;
                 } else if ((event.key === 'v' || event.key === 'V') && (controlPressed || metaPressed)) {
                     if (this.pastedEvents[pasteCount]) {
                         const timestamp = event.normalizedTime || 0;
@@ -620,11 +613,9 @@ export default class Replay {
                     }
                     pasteCount++;
                     controlPressed = false;
-                    shiftPressed = false;
                     metaPressed = false;
                 } else {
                     controlPressed = false;
-                    shiftPressed = false;
                     metaPressed = false;
                 }
             }
@@ -646,39 +637,6 @@ export default class Replay {
                                      this.usercomments[index] || '';
             }
         });
-    }
-
-    /** @private */
-    identifyUndoEvents() {
-        this.undoTimestamps = [];
-        let controlPressed = false;
-        let metaPressed = false;
-        let undoCount = 0;
-
-        for (let i = 0; i < this.logData.length; i++) {
-            const event = this.logData[i];
-            if (event.event?.toLowerCase() === 'keydown') {
-                if (event.key === 'Control') {
-                    controlPressed = true;
-                } else if (event.key === 'Meta') {
-                    metaPressed = true;
-                } else if ((event.key === 'z' || event.key === 'Z') && (controlPressed || metaPressed)) {
-                    const timestamp = event.normalizedTime || 0;
-                    this.undoTimestamps.push({
-                        index: undoCount,
-                        time: timestamp,
-                        formattedTime: this.formatTime(timestamp),
-                        timestamp
-                    });
-                    undoCount++;
-                    controlPressed = false;
-                    metaPressed = false;
-                } else {
-                    controlPressed = false;
-                    metaPressed = false;
-                }
-            }
-        }
     }
 
     // Populate the paste events panel with navigation
@@ -1261,13 +1219,13 @@ export default class Replay {
      * @returns {Object} Word start and end positions.
      */
     findMultiWordMatch(words, aiWords, targetPosition) {
-        let bestMatch = {start: -1, end: -1, score: -1, wordCount: 0, similarityScore: 0};
+        let bestMatch = {start: -1, end: -1, score: -1, similarityScore: 0};
 
         for (let i = 0; i < words.length; i++) {
             const matchResult = this.evaluateMultiWordSequence(words, aiWords, i, targetPosition);
 
-            if (matchResult.totalScore > bestMatch.score ||
-                (matchResult.totalScore === bestMatch.score &&
+            if (matchResult.score > bestMatch.score ||
+                (matchResult.score === bestMatch.score &&
                  matchResult.similarityScore > bestMatch.similarityScore)) {
                 bestMatch = matchResult;
             }
@@ -1295,7 +1253,7 @@ export default class Replay {
         }
 
         if (seqWords.length === 0) {
-            return {start: -1, end: -1, score: -1, wordCount: 0, similarityScore: 0};
+            return {start: -1, end: -1, score: -1, similarityScore: 0};
         }
 
         const similarityScore = this.calculateSequenceSimilarity(aiWords, seqWords);
@@ -1306,7 +1264,6 @@ export default class Replay {
             start: seqWords[0].start,
             end: seqWords[seqWords.length - 1].end,
             score: totalScore,
-            wordCount: seqWords.length,
             similarityScore: similarityScore
         };
     }
@@ -2350,25 +2307,6 @@ export default class Replay {
     }
 
     /**
-     * Move playback to the final event.
-     *
-     * @returns {void}
-     */
-    skipToEnd() {
-        if (this.replayInProgress) {
-            this.replayInProgress = false;
-        }
-        let textOutput = "";
-        this.logData.forEach(event => {
-            if (event.event.toLowerCase() === 'keydown') {
-                textOutput = this.applyKey(event.key, textOutput);
-            }
-        });
-        this.outputElement.innerHTML = textOutput.slice(0, -1);
-        this.setScrubberVal(100);
-    }
-
-    /**
      * Move playback to a percentage of the capture duration.
      *
      * @param {number} percentage Target percentage.
@@ -2509,7 +2447,7 @@ export default class Replay {
                 const char = line[i];
                 if (deletionMap[currentPosition]) {
                     html += `<del class="tiny_cursive-deleted-char" style="opacity:
-                        ${deletionMap[currentPosition].opacity};">${deletionMap[currentPosition].chars}</del>`;
+                        ${deletionMap[currentPosition].opacity};">${this.escapeHtml(deletionMap[currentPosition].chars)}</del>`;
                 }
                 const isPasted = pastedMap[currentPosition];
                 const isAi = aiMap[currentPosition];
@@ -2517,17 +2455,17 @@ export default class Replay {
 
                 if (isPasted && isHighlighted) {
                     html += `<mark class="tiny_cursive-pasted-char tiny_cursive-highlighted-char" style="opacity:
-                        ${highlightMap[currentPosition].opacity};">${char}</mark>`;
+                        ${highlightMap[currentPosition].opacity};">${this.escapeHtml(char)}</mark>`;
                 } else if (isAi && isHighlighted) {
                     html += `<ins class="tiny_cursive-ai-char tiny_cursive-highlighted-char" style="opacity:
-                        ${highlightMap[currentPosition].opacity};">${char}</ins>`;
+                        ${highlightMap[currentPosition].opacity};">${this.escapeHtml(char)}</ins>`;
                 } else if (isPasted) {
                     html += `<mark class="tiny_cursive-pasted-char">${char === ' ' ? ' ' : this.escapeHtml(char)}</mark>`;
                 } else if (isAi) {
                     html += `<ins class="tiny_cursive-ai-char">${char === ' ' ? ' ' : this.escapeHtml(char)}</ins>`;
                 } else if (isHighlighted) {
                     html += `<span class="tiny_cursive-highlighted-char" style="opacity:
-                        ${highlightMap[currentPosition].opacity};">${char}</span>`;
+                        ${highlightMap[currentPosition].opacity};">${this.escapeHtml(char)}</span>`;
                 } else {
                     html += char === ' ' ? ' ' : this.escapeHtml(char);
                 }
@@ -2553,7 +2491,7 @@ export default class Replay {
             if (cursorPos !== -1) {
                 let deletedWordHTML = '<del class="tiny_cursive-deleted-char" style="opacity: 0.5;">';
                 outOfRangeDeletions.forEach(d => {
-                    deletedWordHTML += d.chars;
+                    deletedWordHTML += this.escapeHtml(d.chars);
                 });
                 deletedWordHTML += '</del>';
                 html = html.substring(0, cursorPos) + deletedWordHTML + html.substring(cursorPos);
@@ -2590,7 +2528,7 @@ export default class Replay {
      * @returns {string} Escaped text.
      */
     escapeHtml(unsafe) {
-        return unsafe
+        return String(unsafe ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')

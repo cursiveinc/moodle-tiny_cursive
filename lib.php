@@ -26,29 +26,6 @@ defined('MOODLE_INTERNAL') || die(); // phpcs:ignore moodle.Files.MoodleInternal
 
 use tiny_cursive\constants;
 /**
- * Given an array with a file path, it returns the itemid and the filepath for the defined filearea.
- *
- * @param array $args The path (the part after the filearea and before the filename).
- * @return array The itemid and the filepath inside the $args path, for the defined filearea.
- */
-function tiny_cursive_get_path_from_pluginfile(array $args): array {
-    // Cursive never has an itemid (the number represents the revision but it's not stored in database).
-    array_shift($args);
-
-    // Get the filepath.
-    if (empty($args)) {
-        $filepath = '/';
-    } else {
-        $filepath = '/' . implode('/', $args) . '/';
-    }
-
-    return [
-        'itemid'   => 0,
-        'filepath' => $filepath,
-    ];
-}
-
-/**
  * Serves files from the tiny_cursive plugin's file storage area.
  *
  * This function handles file serving requests for files stored in the tiny_cursive
@@ -118,18 +95,16 @@ function tiny_cursive_extend_navigation_course(\navigation_node $navigation, \st
     global $CFG;
     require_once(__DIR__ . "/locallib.php");
 
-    $cmid    = tiny_cursive_get_cmid($course->id);
-    $module  = get_coursemodule_from_id(false, $cmid, $course->id);
     $cursive = tiny_cursive_status($course->id);
 
-    $url     = new moodle_url(
+    $url = new moodle_url(
         $CFG->wwwroot . '/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php',
         ['courseid' => $course->id]
     );
 
-    if ($cmid && $cursive) {
-        $context = context_module::instance($cmid);
-        $hascap  = has_capability("tiny/cursive:editsettings", $context);
+    if ($cursive) {
+        $context = context_course::instance($course->id);
+        $hascap  = has_capability('tiny/cursive:view', $context);
         if ($hascap) {
             $navigation->add(
                 get_string('wractivityreport', 'tiny_cursive'),
@@ -321,6 +296,36 @@ function tiny_cursive_myprofile_navigation(core_user\output\myprofile\tree $tree
 }
 
 /**
+ * Validate and return the configured Cursive upload base URL.
+ *
+ * Requires an explicit https:// URL with a valid host. Plain http:// URLs are
+ * only permitted when Moodle developer debugging ($CFG->debugdeveloper) is enabled.
+ *
+ * @return string|null Normalized base URL without trailing slash, or null if invalid/unset.
+ */
+function tiny_cursive_get_upload_server_url(): ?string {
+    global $CFG;
+
+    $server = rtrim(trim((string) get_config('tiny_cursive', 'python_server')), '/');
+    if ($server === '' || filter_var($server, FILTER_VALIDATE_URL) === false) {
+        return null;
+    }
+
+    $parts = parse_url($server);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return null;
+    }
+
+    $scheme = strtolower($parts['scheme']);
+    $allowhttp = !empty($CFG->debugdeveloper);
+    if ($scheme !== 'https' && !($allowhttp && $scheme === 'http')) {
+        return null;
+    }
+
+    return $server;
+}
+
+/**
  * Uploads a file record using multipart form data
  *
  * @param stdClass $filerecord The file record object containing metadata
@@ -338,15 +343,24 @@ function tiny_cursive_upload_multipart_record($filerecord, $filenamewithfullpath
     $tempfilepath = null;
 
     try {
+        $server = tiny_cursive_get_upload_server_url();
+        if ($server === null) {
+            mtrace(
+                "[tiny_cursive] Upload skipped for record {$filerecord->id}: " .
+                'python_server must be configured as an https:// URL.'
+            );
+            return 'transient_failure';
+        }
+
         $token      = get_config('tiny_cursive', 'secretkey');
-        $remoteurl  = get_config('tiny_cursive', 'python_server') . "/upload_file";
+        $remoteurl  = $server . '/upload_file';
 
         $tempfilepath = make_temp_directory('tiny_cursive') . '/' . uniqid('upload_', true);
 
         // Guard against empty/null content to prevent json_decode() deprecation warnings in PHP 8.1+.
         if (empty($filerecord->content)) {
-            echo "Skipping. Empty content in file record: " . $filerecord->id . "\n";
-            return false;
+            mtrace("[tiny_cursive] Upload permanent failure for record {$filerecord->id}: empty content.");
+            return 'permanent_failure';
         }
 
         $jsoncontent = json_decode($filerecord->content, true);
@@ -425,39 +439,6 @@ function tiny_cursive_upload_multipart_record($filerecord, $filenamewithfullpath
 }
 
 /**
- * Creates a URL for a file in the tiny_cursive file area
- *
- * @param \context $context The context object
- * @param stdClass $user The user object containing fileid
- * @return string|false Returns the download URL for the file, or false if no file found
- * @throws coding_exception
- */
-function tiny_cursive_file_urlcreate($context, $user) {
-    $fs    = get_file_storage();
-    $files = $fs->get_area_files($context->id, 'tiny_cursive', 'attachment', $user->fileid, 'sortorder', false);
-
-    foreach ($files as $file) {
-        if ($file->get_filename() != '.') {
-            $fileurl = moodle_url::make_pluginfile_url(
-                $file->get_contextid(),
-                $file->get_component(),
-                $file->get_filearea(),
-                $file->get_itemid(),
-                $file->get_filepath(),
-                $file->get_filename(),
-                true
-            );
-            // Display the image.
-            $downloadurl = $fileurl->get_port() ?
-                $fileurl->get_scheme() . '://' . $fileurl->get_host() . ':' . $fileurl->get_port() . $fileurl->get_path() :
-                $fileurl->get_scheme() . '://' . $fileurl->get_host() . $fileurl->get_path();
-            return $downloadurl;
-        }
-    }
-    return false;
-}
-
-/**
  * Get the status of tiny_cursive for a specific course
  *
  * @param int $courseid The ID of the course to check
@@ -465,10 +446,7 @@ function tiny_cursive_file_urlcreate($context, $user) {
  * @throws dml_exception
  */
 function tiny_cursive_status($courseid = 0) {
-    if (empty($courseid) || $courseid == SITEID || get_config('tiny_cursive', 'disabled')) {
-        return false;
-    }
-    return !empty(get_config('tiny_cursive', "cursive-$courseid"));
+    return constants::is_course_enabled((int) $courseid);
 }
 
 /**
@@ -485,17 +463,20 @@ function cursive_approve_token() {
 
     try {
         // Use Moodle's cURL library.
-        $token     = get_config('tiny_cursive', 'secretkey');
-        $remoteurl = get_config('tiny_cursive', 'python_server') . '/verify-token';
+        $token     = trim((string) get_config('tiny_cursive', 'secretkey'));
+        $server    = rtrim(trim((string) get_config('tiny_cursive', 'python_server')), '/');
         $moodleurl = $CFG->wwwroot;
 
-        if (empty($token)) {
+        if ($token === '' || $server === '') {
             return "";
         }
 
+        $remoteurl = $server . '/verify-token';
         $curl    = new curl();
         $options = [
             'CURLOPT_RETURNTRANSFER' => true,
+            'CURLOPT_CONNECTTIMEOUT' => 3,
+            'CURLOPT_TIMEOUT' => 5,
             'CURLOPT_HTTPHEADER' => [
                 'Authorization: Bearer ' . $token,
                 'X-Moodle-Url: ' . $moodleurl,
@@ -512,8 +493,13 @@ function cursive_approve_token() {
 
         $result = $curl->post($remoteurl, $postfields, $options);
 
-        if ($result === false) {
+        if ($result === false || $curl->get_errno()) {
             throw new moodle_exception('curlerror', 'tiny_cursive', '', null, $curl->error);
+        }
+
+        $httpcode = (int) ($curl->get_info()['http_code'] ?? 0);
+        if ($httpcode < 200 || $httpcode >= 300) {
+            throw new moodle_exception('curlerror', 'tiny_cursive', '', null, "HTTP {$httpcode}");
         }
     } catch (moodle_exception $e) {
         // Log the exception.

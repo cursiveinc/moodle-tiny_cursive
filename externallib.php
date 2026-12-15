@@ -84,9 +84,11 @@ class cursive_json_func_data extends external_api {
             ],
         );
 
-        // Get course context.
-        $cm = $DB->get_record('course_modules', ['course' => $params['courseid']], '*', IGNORE_MULTIPLE);
-        $context = context_module::instance($cm->id);
+        // Get course context — capability must be checked on the course, not on an
+        // arbitrary first module. Using MUST_EXIST also prevents a null-dereference
+        // fatal error when the course has no modules.
+        $course = $DB->get_record('course', ['id' => $params['courseid']], '*', MUST_EXIST);
+        $context = context_course::instance($course->id);
         self::validate_context($context);
         require_capability('tiny/cursive:view', $context);
         // Get the list of users in the course.
@@ -144,9 +146,11 @@ class cursive_json_func_data extends external_api {
             ],
         );
 
-        // Get course context.
-        $cm = $DB->get_record('course_modules', ['course' => $params['courseid']], '*', IGNORE_MULTIPLE);
-        $context = context_module::instance($cm->id);
+        // Get course context — capability must be checked on the course, not on an
+        // arbitrary first module. Using MUST_EXIST also prevents a null-dereference
+        // fatal error when the course has no modules.
+        $course = $DB->get_record('course', ['id' => $params['courseid']], '*', MUST_EXIST);
+        $context = context_course::instance($course->id);
         self::validate_context($context);
         require_capability('tiny/cursive:view', $context);
         // Get the list of modules in the course.
@@ -249,7 +253,13 @@ class cursive_json_func_data extends external_api {
         $dataobject->timemodified = $params['timemodified'];
 
         try {
-            $DB->insert_record('tiny_cursive_comments', $dataobject);
+            $commentid = (int) $DB->insert_record('tiny_cursive_comments', $dataobject);
+            \tiny_cursive\event\comment_created::create_for_comment(
+                $context,
+                $commentid,
+                $params['modulename'],
+                (int) $params['resourceid']
+            )->trigger();
             return true;
         } catch (moodle_exception $e) {
             debugging($e->getMessage());
@@ -460,9 +470,9 @@ class cursive_json_func_data extends external_api {
             $data['resubmit'] = constants::is_resubmitable($data, $filename->file_id);
             $data['file_id'] = $filename->file_id ?? null;
             $data['cmid'] = $params['cmid'];
-            return json_encode(['usercomment' => $usercomment, 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => $usercomment, 'data' => $data]);
         } else {
-            return json_encode(['usercomment' => 'comments', 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => 'comments', 'data' => $data]);
         }
     }
 
@@ -614,9 +624,9 @@ class cursive_json_func_data extends external_api {
                 array_push($usercomment, $rec);
             }
 
-            return json_encode(['usercomment' => $usercomment, 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => $usercomment, 'data' => $data]);
         } else {
-            return json_encode(['usercomment' => 'comments', 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => 'comments', 'data' => $data]);
         }
     }
 
@@ -682,9 +692,9 @@ class cursive_json_func_data extends external_api {
             foreach ($recs as $rec) {
                 array_push($usercomment, $rec);
             }
-            return json_encode($usercomment);
+            return self::json_encode_safe($usercomment);
         } else {
-            return json_encode([['usercomment' => 'comments']]);
+            return self::json_encode_safe([['usercomment' => 'comments']]);
         }
     }
 
@@ -807,9 +817,9 @@ class cursive_json_func_data extends external_api {
             foreach ($recs as $key => $rec) {
                 array_push($usercomment, $rec);
             }
-            return json_encode(['usercomment' => $usercomment, 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => $usercomment, 'data' => $data]);
         } else {
-            return json_encode(['usercomment' => 'comments', 'data' => $data]);
+            return self::json_encode_safe(['usercomment' => 'comments', 'data' => $data]);
         }
     }
 
@@ -873,7 +883,7 @@ class cursive_json_func_data extends external_api {
 
         $rec = tiny_cursive_get_user_submissions_data($params['id'], $params['modulename'], $params['cmid']);
 
-        return json_encode($rec);
+        return self::json_encode_safe($rec);
     }
 
     /**
@@ -893,7 +903,7 @@ class cursive_json_func_data extends external_api {
     public static function cursive_filtered_writing_func_parameters() {
         return new external_function_parameters(
             [
-                'id' => new external_value(PARAM_TEXT, 'id', VALUE_REQUIRED, 0),
+                'id' => new external_value(PARAM_INT, 'id', VALUE_REQUIRED, 0),
             ],
         );
     }
@@ -921,8 +931,11 @@ class cursive_json_func_data extends external_api {
         $userid = $USER->id;
         $params = [];
 
-        $cm = $DB->get_record('course_modules', ['course' => $vparams['id']], '*', IGNORE_MULTIPLE);
-        $context = context_module::instance($cm->id);
+        // Get course context — capability must be checked on the course, not on an
+        // arbitrary first module. Using MUST_EXIST also prevents a null-dereference
+        // fatal error when the course has no modules.
+        $course = $DB->get_record('course', ['id' => $vparams['id']], '*', MUST_EXIST);
+        $context = context_course::instance($course->id);
         self::validate_context($context);
         require_capability('tiny/cursive:view', $context);
 
@@ -1058,9 +1071,16 @@ class cursive_json_func_data extends external_api {
             // Update or insert the record.
             if ($recordexists) {
                 $DB->update_record('tiny_cursive_user_writing', $data);
+                $recordid = (int) $data->id;
             } else {
-                $DB->insert_record('tiny_cursive_user_writing', $data);
+                $recordid = (int) $DB->insert_record('tiny_cursive_user_writing', $data);
             }
+
+            \tiny_cursive\event\user_writing_stored::create_for_record(
+                $recordid,
+                (int) $params['file_id'],
+                (int) $params['person_id']
+            )->trigger();
 
             // Return success status.
             return [
@@ -1154,12 +1174,17 @@ class cursive_json_func_data extends external_api {
         $where = 'userid = :userid AND resourceid = :resourceid AND cmid = :cmid ' .
             'AND modulename NOT LIKE :modulename';
         $records = $DB->get_records_select('tiny_cursive_comments', $where, $query);
-        $data->comments = json_encode(array_column($records, 'usercomment'));
+        $data->comments = self::json_encode_safe(array_column($records, 'usercomment'));
         if ($content === false) {
             $content = get_string('filenotfoundor', 'tiny_cursive');
+        } else {
+            $decodedcontent = json_decode($content, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decodedcontent)) {
+                $content = self::json_encode_safe($decodedcontent);
+            }
         }
         $data->data = $content;
-        $data->original = $filedata->original_content ?: false;
+        $data->original = $filedata->original_content ? s($filedata->original_content) : false;
         return $data;
     }
 
@@ -1348,9 +1373,15 @@ class cursive_json_func_data extends external_api {
         try {
             if ($recordexists) {
                 $DB->update_record('tiny_cursive_writing_diff', $record);
+                $recordid = (int) $record->id;
             } else {
-                $DB->insert_record('tiny_cursive_writing_diff', $record);
+                $recordid = (int) $DB->insert_record('tiny_cursive_writing_diff', $record);
             }
+
+            \tiny_cursive\event\writing_diff_stored::create_for_record(
+                $recordid,
+                (int) $params['fileid']
+            )->trigger();
 
             return [
                 'status' => get_string('success', 'tiny_cursive'),
@@ -1459,7 +1490,7 @@ class cursive_json_func_data extends external_api {
             $data->comments = $comments;
         }
 
-        return ['data' => json_encode($data)];
+        return ['data' => self::json_encode_safe($data)];
     }
 
     /**
@@ -1496,6 +1527,7 @@ class cursive_json_func_data extends external_api {
         if ($token) {
             set_config('cursivetoken', $token, 'tiny_cursive');
             unset_config('ApiSyncInterval', 'tiny_cursive');
+            \tiny_cursive\event\webtoken_generated::create_for_generation()->trigger();
         }
         return ['token' => $token];
     }
@@ -1520,14 +1552,14 @@ class cursive_json_func_data extends external_api {
         return new external_function_parameters(
             [
                 'resourceId' => new external_value(PARAM_INT, 'resourceId', VALUE_DEFAULT, 0),
-                'key' => new external_value(PARAM_TEXT, 'key detail', VALUE_DEFAULT, ""),
+                'key' => new external_value(PARAM_RAW, 'key detail', VALUE_DEFAULT, ""),
                 'keyCode' => new external_value(PARAM_INT, 'key code ', VALUE_DEFAULT, 0),
                 'event' => new external_value(PARAM_TEXT, 'event', VALUE_DEFAULT, 0),
-                'cmid' => new external_value(PARAM_INT, 'cmid', VALUE_DEFAULT, 0),
+                'cmid' => new external_value(PARAM_INT, 'cmid', VALUE_REQUIRED),
                 'modulename' => new external_value(PARAM_TEXT, 'Modulename', VALUE_DEFAULT, ""),
                 'editorid' => new external_value(PARAM_TEXT, 'editorid', VALUE_DEFAULT, ""),
-                'json_data' => new external_value(PARAM_TEXT, 'JSON Data', VALUE_DEFAULT, ""),
-                "originalText" => new external_value(PARAM_TEXT, 'original submission Text', VALUE_DEFAULT, ""),
+                'json_data' => new external_value(PARAM_RAW, 'JSON Data', VALUE_DEFAULT, ""),
+                "originalText" => new external_value(PARAM_RAW, 'original submission Text', VALUE_DEFAULT, ""),
             ],
         );
     }
@@ -1574,6 +1606,20 @@ class cursive_json_func_data extends external_api {
             ],
         );
 
+        if ((int) $params['cmid'] <= 0) {
+            throw new invalid_parameter_exception('Invalid course module ID.');
+        }
+
+        $cm = get_coursemodule_from_id(null, $params['cmid'], 0, false, MUST_EXIST);
+        $courseid = (int) $cm->course;
+        $context = context_module::instance($cm->id);
+        self::validate_context($context);
+        require_capability('tiny/cursive:write', $context);
+
+        if (!in_array($cm->modname, constants::NAMES, true) || $params['modulename'] !== $cm->modname) {
+            throw new invalid_parameter_exception('Invalid module name for course module.');
+        }
+
         if (
             $params['resourceId'] == 0 && $params['modulename'] !== 'forum' && $params['modulename'] !== 'oublog' &&
             $params['modulename'] !== 'pdfannotator' && $params['modulename'] !== 'diary'
@@ -1584,22 +1630,14 @@ class cursive_json_func_data extends external_api {
             // resourceid 0 and the entry_created observer reassigns it to the real diary_entries id.
         }
 
-        $courseid = 0;
-
         $userdata = [];
-        if ($params['cmid']) {
-            $cm = $DB->get_record('course_modules', ['id' => $params['cmid']]);
-            $courseid = $cm->course;
-            $userdata["courseId"] = $courseid;
-            $params['courseId'] = $courseid;
+        $userdata["courseId"] = $courseid;
+        $params['courseId'] = $courseid;
 
-            // Get course context.
-            $context = context_module::instance($params['cmid']);
-            self::validate_context($context);
-            require_capability('tiny/cursive:write', $context);
-        } else {
-            $userdata["courseId"] = 0;
+        if (!self::is_valid_capture_key($params['key'], true, true)) {
+            throw new invalid_parameter_exception('Invalid capture key parameter.');
         }
+        $validatedevents = self::validate_and_sanitize_capture_events($params['json_data']);
 
         $userdata["clientId"] = $CFG->wwwroot;
         $userdata["personId"] = $USER->id;
@@ -1637,12 +1675,13 @@ class cursive_json_func_data extends external_api {
 
         if ($inp) {
             $temparray = json_decode($inp->content, true);
-            $jsondata = json_decode($params['json_data'], true);
-            foreach ($jsondata as $value) {
-                $userdata = $value;
-                array_push($temparray, $userdata);
+            if (!is_array($temparray)) {
+                $temparray = [];
             }
-            $inp->content = json_encode($temparray);
+            foreach ($validatedevents as $value) {
+                $temparray[] = $value;
+            }
+            $inp->content = self::json_encode_safe($temparray);
             $inp->original_content = $params['originalText'];
             $inp->uploaded = 0;
             $DB->update_record($table, $inp);
@@ -1656,13 +1695,128 @@ class cursive_json_func_data extends external_api {
             $dataobj->courseid = $courseid;
             $dataobj->timemodified = time();
             $dataobj->filename = $fname;
-            $dataobj->content = $params['json_data'];
+            $dataobj->content = self::json_encode_safe($validatedevents);
             $dataobj->original_content = $params['originalText'];
             $dataobj->questionid = $questionid ?? 0;
             $dataobj->uploaded = 0;
             $DB->insert_record($table, $dataobj);
             return $fname;
         }
+    }
+
+    /**
+     * Validate and strip unexpected fields from captured keystroke JSON events.
+     *
+     * @param string $rawjson JSON-encoded array of capture events.
+     * @return array Validated list of capture event arrays.
+     * @throws invalid_parameter_exception If JSON or any event fails validation.
+     */
+    private static function validate_and_sanitize_capture_events(string $rawjson): array {
+        $decoded = json_decode($rawjson, true);
+        if (!is_array($decoded) || !array_is_list($decoded)) {
+            throw new invalid_parameter_exception('Invalid capture JSON payload.');
+        }
+
+        $allowedevents = [
+            'keyDown', 'keyUp', 'keydown', 'keyup',
+            'mouseDown', 'mouseUp', 'Paste', 'aiInsert',
+        ];
+        $stringfields = ['clientId', 'pastedContent', 'aiContent', 'userAgent'];
+        $numericfields = ['resourceId', 'keyCode', 'courseId', 'personId', 'position', 'rePosition'];
+
+        $sanitized = [];
+        foreach ($decoded as $event) {
+            if (!is_array($event)) {
+                throw new invalid_parameter_exception('Invalid capture event entry.');
+            }
+            if (!isset($event['event']) || !is_string($event['event']) || !in_array($event['event'], $allowedevents, true)) {
+                throw new invalid_parameter_exception('Invalid capture event name.');
+            }
+            if (
+                !isset($event['unixTimestamp']) ||
+                (!is_int($event['unixTimestamp']) && !is_float($event['unixTimestamp']) &&
+                    (!is_string($event['unixTimestamp']) || !is_numeric($event['unixTimestamp'])))
+            ) {
+                throw new invalid_parameter_exception('Invalid capture event timestamp.');
+            }
+            if (!array_key_exists('key', $event)) {
+                throw new invalid_parameter_exception('Missing capture event key.');
+            }
+
+            $key = $event['key'];
+            $ismouseevent = in_array($event['event'], ['mouseDown', 'mouseUp'], true);
+            if (!self::is_valid_capture_key($key, $ismouseevent, true)) {
+                throw new invalid_parameter_exception('Invalid capture event key.');
+            }
+
+            $clean = [
+                'event' => $event['event'],
+                'key' => $key,
+                'unixTimestamp' => is_string($event['unixTimestamp']) ? (float) $event['unixTimestamp'] : $event['unixTimestamp'],
+            ];
+
+            foreach ($numericfields as $field) {
+                if (array_key_exists($field, $event)) {
+                    $val = $event[$field];
+                    if ($val !== null && !is_int($val) && !is_float($val) && (!is_string($val) || !is_numeric($val))) {
+                        throw new invalid_parameter_exception("Invalid numeric field: {$field}");
+                    }
+                    $clean[$field] = is_string($val) ? (int) $val : $val;
+                }
+            }
+            foreach ($stringfields as $field) {
+                if (array_key_exists($field, $event)) {
+                    $val = $event[$field];
+                    if ($val !== null && !is_string($val)) {
+                        throw new invalid_parameter_exception("Invalid string field: {$field}");
+                    }
+                    $clean[$field] = $val;
+                }
+            }
+            if (array_key_exists('blocked', $event)) {
+                if (!is_bool($event['blocked'])) {
+                    throw new invalid_parameter_exception('Invalid boolean field: blocked');
+                }
+                $clean['blocked'] = $event['blocked'];
+            }
+
+            $sanitized[] = $clean;
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Check whether a capture key value is a single grapheme cluster or a known named key.
+     *
+     * @param mixed $key Key value to validate.
+     * @param bool $allownull Whether null is permitted (e.g. mouse events).
+     * @param bool $allowempty Whether an empty string is permitted.
+     * @return bool True if valid.
+     */
+    private static function is_valid_capture_key($key, bool $allownull = false, bool $allowempty = false): bool {
+        if ($key === null) {
+            return $allownull;
+        }
+        if (!is_string($key)) {
+            return false;
+        }
+        if ($key === '') {
+            return $allowempty;
+        }
+        if (preg_match('/^\X$/u', $key) === 1) {
+            return true;
+        }
+        $allowedkeys = [
+            'Enter', 'Backspace', 'Delete', 'ControlBackspace', 'Shift', 'Ctrl', 'Alt',
+            'ArrowDown', 'ArrowUp', 'Control', 'ArrowRight', 'ArrowLeft', 'Meta',
+            'CapsLock', 'Tab', 'Escape', 'PageUp', 'PageDown', 'Insert', 'Home', 'End',
+            'NumLock', 'AudioVolumeUp', 'AudioVolumeDown', 'MediaPlayPause',
+            'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+            'PrintScreen', 'UnIdentified', 'Unidentified', 'Dead', 'Process', 'Compose',
+            'Spacebar', 'left', 'middle', 'right', 'ai',
+        ];
+        return in_array($key, $allowedkeys, true);
     }
 
      /**
@@ -1884,7 +2038,7 @@ class cursive_json_func_data extends external_api {
 
         $rec = tiny_cursive_get_user_submissions_data($params['id'], $params['modulename'], $params['cmid']);
 
-        return json_encode($rec);
+        return self::json_encode_safe($rec);
     }
 
     /**
@@ -1916,6 +2070,8 @@ class cursive_json_func_data extends external_api {
      * @return bool True if cursive was successfully disabled for all courses
      */
     public static function disable_cursive($disable) {
+        global $DB;
+
         $params = self::validate_parameters(
             self::disable_cursive_parameters(),
             [
@@ -1928,11 +2084,20 @@ class cursive_json_func_data extends external_api {
         require_capability('tiny/cursive:editsettings', $context);
 
         try {
-            $courses = get_courses();
-            $value = !$params['disable'];
-            foreach ($courses as $course) {
-                set_config("cursive-{$course->id}", $value, 'tiny_cursive');
-            }
+            $disabled = (bool) $params['disable'];
+
+            // Store one site-wide flag and clear per-course overrides so DB writes
+            // stay O(1) regardless of course count.
+            set_config('disabledall', $disabled ? '1' : '0', 'tiny_cursive');
+            $DB->delete_records_select(
+                'config_plugins',
+                'plugin = :plugin AND ' . $DB->sql_like('name', ':prefix'),
+                ['plugin' => 'tiny_cursive', 'prefix' => 'cursive-%']
+            );
+            \cache_helper::invalidate_by_definition('core', 'config', [], 'tiny_cursive');
+
+            \tiny_cursive\event\all_courses_status_updated::create_for_toggle($disabled)->trigger();
+
             return true;
         } catch (moodle_exception $e) {
             // Log error and return false if config update fails.
@@ -2001,7 +2166,7 @@ class cursive_json_func_data extends external_api {
                 $params['resourceid']
             );
 
-            return json_encode($rec);
+            return self::json_encode_safe($rec);
     }
 
     /**
@@ -2067,7 +2232,15 @@ class cursive_json_func_data extends external_api {
             $record = new stdClass();
             $record->id = $params['file_id'];
             $record->uploaded = 0;
-            return $DB->update_record('tiny_cursive_files', $record);
+            $updated = $DB->update_record('tiny_cursive_files', $record);
+            if ($updated) {
+                \tiny_cursive\event\payload_resubmitted::create_for_file(
+                    $context,
+                    (int) $file->id,
+                    (int) $file->userid
+                )->trigger();
+            }
+            return $updated;
         } catch (dml_exception $e) {
             return false;
         }
@@ -2166,7 +2339,7 @@ class cursive_json_func_data extends external_api {
         }
 
         if ($record) {
-            return json_encode(array_values($record));
+            return self::json_encode_safe(array_values($record));
         } else {
             return json_encode([]);
         }
@@ -2361,6 +2534,14 @@ class cursive_json_func_data extends external_api {
         $DB->delete_records_select('tiny_cursive_comments', $commentselect, $commentconditions);
         $transaction->allow_commit();
 
+        \tiny_cursive\event\submission_data_deleted::create_for_deletion(
+            $context,
+            (int) $params['userid'],
+            (int) $params['courseid'],
+            (int) $params['cmid'],
+            count($fileids)
+        )->trigger();
+
         return true;
     }
 
@@ -2396,7 +2577,7 @@ class cursive_json_func_data extends external_api {
      * @param int|null $userid The ID of the user
      * @param string $modulename The module name
      * @param int $cmid The course module ID
-     * @return bool True if the submission was successfully retrieved
+     * @return string JSON encoded workshop submission data
      * @throws coding_exception
      * @throws dml_exception
      * @throws invalid_parameter_exception
@@ -2416,43 +2597,21 @@ class cursive_json_func_data extends external_api {
             ]
         );
 
-        $context = context_module::instance($params['cmid']);
+        $cm = get_coursemodule_from_id(null, $params['cmid'], 0, false, MUST_EXIST);
+        $context = context_module::instance($cm->id);
         self::validate_context($context);
         require_capability("tiny/cursive:write", $context);
 
-        $files = $DB->get_records(
-            'tiny_cursive_files',
-            [
-                'resourceid' => $params['resourceid'],
-                'cmid' => $params['cmid'],
-                'modulename' => $params['modulename'],
-            ],
-            'id ASC',
-            'id, userid',
-            0,
-            1,
-        );
-        $file = reset($files);
-        if (
-            $file && !has_capability('tiny/cursive:view', $context) &&
-                (int) $file->userid !== (int) $USER->id
-        ) {
-            throw new required_capability_exception($context, 'tiny/cursive:view', 'nopermissions', '');
+        if ($params['modulename'] !== 'workshop' || $cm->modname !== 'workshop') {
+            throw new invalid_parameter_exception('Invalid module name for course module.');
         }
 
-        $attempts = "SELECT uw.total_time_seconds, uw.word_count, uw.words_per_minute, uf.uploaded,
-                            uw.backspace_percent, uw.score, uw.copy_behavior, uf.resourceid,
-                            uf.modulename, uf.userid, uf.filename, uw.file_id, uw.user_agent,
-                            diff.meta AS effort_ratio
-                        FROM {tiny_cursive_files} uf
-                        LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
-                LEFT JOIN {tiny_cursive_writing_diff} diff ON uf.id = diff.file_id
-                     WHERE uf.resourceid = :resourceid
-                           AND uf.cmid = :cmid
-                           AND uf.modulename = :modulename";
-
-        if ($params['userid']) {
-            $attempts .= " AND uf.userid = :userid";
+        $canview = has_capability('tiny/cursive:view', $context);
+        if (!$canview) {
+            if (!empty($params['userid']) && (int) $params['userid'] !== (int) $USER->id) {
+                throw new required_capability_exception($context, 'tiny/cursive:view', 'nopermissions', '');
+            }
+            $params['userid'] = (int) $USER->id;
         }
 
         $sqlparams = [
@@ -2460,15 +2619,25 @@ class cursive_json_func_data extends external_api {
             'cmid' => $params['cmid'],
             'modulename' => $params['modulename'],
         ];
-        if ($params['userid']) {
-            $sqlparams['userid'] = $params['userid'];
-        }
+        $attempts = "SELECT uw.total_time_seconds, uw.word_count, uw.words_per_minute, uf.uploaded,
+                            uw.backspace_percent, uw.score, uw.copy_behavior, uf.resourceid,
+                            uf.modulename, uf.userid, uf.filename, uw.file_id, uw.user_agent,
+                            diff.meta AS effort_ratio
+                       FROM {tiny_cursive_files} uf
+                  LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
+                  LEFT JOIN {tiny_cursive_writing_diff} diff ON uf.id = diff.file_id
+                      WHERE uf.resourceid = :resourceid
+                        AND uf.cmid = :cmid
+                        AND uf.modulename = :modulename";
 
-        $data =
-        $DB->get_record_sql(
-            $attempts,
-            $sqlparams,
-        ) ?: new stdClass();
+        if (!empty($params['userid'])) {
+            $attempts .= " AND uf.userid = :userid";
+            $sqlparams['userid'] = (int) $params['userid'];
+        }
+        $attempts .= " ORDER BY uf.id ASC";
+
+        $records = $DB->get_records_sql($attempts, $sqlparams, 0, 1);
+        $data = reset($records) ?: new stdClass();
         if (isset($data->effort_ratio)) {
             $data->effort_ratio = intval(floatval($data->effort_ratio) * 100);
         }
@@ -2476,15 +2645,23 @@ class cursive_json_func_data extends external_api {
         $data['first_file'] = 0;
 
         if (!isset($data['filename'])) {
-            $sql = 'SELECT id as file_id, filename,userid, content
+            $fallbackparams = [
+                'resourceid' => $params['resourceid'],
+                'cmid' => $params['cmid'],
+                'modulename' => $params['modulename'],
+            ];
+            $sql = 'SELECT id AS file_id, filename, userid
                       FROM {tiny_cursive_files}
                      WHERE resourceid = :resourceid
-                            AND cmid = :cmid
-                            AND modulename = :modulename';
-            $filename = $DB->get_record_sql(
-                $sql,
-                ['resourceid' => $params['resourceid'], 'cmid' => $params['cmid'], 'modulename' => $params['modulename']],
-            );
+                       AND cmid = :cmid
+                       AND modulename = :modulename';
+            if (!empty($params['userid'])) {
+                $sql .= ' AND userid = :userid';
+                $fallbackparams['userid'] = (int) $params['userid'];
+            }
+            $sql .= ' ORDER BY id ASC';
+            $filenames = $DB->get_records_sql($sql, $fallbackparams, 0, 1);
+            $filename = reset($filenames);
 
             if ($filename) {
                 $data['filename'] = $filename->filename;
@@ -2506,7 +2683,7 @@ class cursive_json_func_data extends external_api {
             }
         }
 
-        return json_encode(['data' => $data]);
+        return self::json_encode_safe(['data' => $data]);
     }
 
     /**
@@ -2516,5 +2693,15 @@ class cursive_json_func_data extends external_api {
      */
     public static function get_workshop_submission_returns() {
         return new external_value(PARAM_TEXT, 'submission data');
+    }
+
+    /**
+     * JSON-encode payloads safely for PARAM_TEXT external return values and storage.
+     *
+     * @param mixed $value Value to encode.
+     * @return string JSON string with HTML-sensitive characters hex-escaped.
+     */
+    private static function json_encode_safe($value): string {
+        return json_encode($value, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     }
 }

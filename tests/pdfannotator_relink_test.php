@@ -280,4 +280,95 @@ final class pdfannotator_relink_test extends \advanced_testcase {
         $this->assertEquals($comment, $DB->get_field('tiny_cursive_files', 'resourceid', ['id' => $fileid]));
         $this->assertEquals(0, $DB->get_field('tiny_cursive_files', 'resourceid', ['id' => $otherfileid]));
     }
+
+    /**
+     * Multiple captures in one (userid, instance) group each claim a distinct comment.
+     */
+    public function test_multiple_captures_do_not_reuse_same_comment(): void {
+        global $DB;
+
+        [$courseid, $cmid] = $this->create_pdfannotator();
+        $student = $this->getDataGenerator()->create_user();
+        $created = time() - WEEKSECS;
+
+        $firstfile = $this->create_pending_capture($student->id, $courseid, $cmid, $created, 10);
+        $secondfile = $this->create_pending_capture($student->id, $courseid, $cmid, $created + 100, 10);
+        $comment = $this->create_comment($student->id, $created + 12);
+
+        $this->assertSame(
+            ['linked' => 1, 'parked' => 1],
+            helper::relink_pending_pdfannotator_captures((int) $student->id, $cmid, true),
+        );
+        $this->assertEquals($comment, $DB->get_field('tiny_cursive_files', 'resourceid', ['id' => $firstfile]));
+        $this->assertEquals(-$secondfile, $DB->get_field('tiny_cursive_files', 'resourceid', ['id' => $secondfile]));
+    }
+
+    /**
+     * Read query count stays constant regardless of how many captures belong to a (userid, instance) group.
+     */
+    public function test_constant_read_count_per_user_instance_group(): void {
+        global $DB;
+
+        [$courseid, $cmid] = $this->create_pdfannotator();
+        $studentone = $this->getDataGenerator()->create_user();
+        $studentmany = $this->getDataGenerator()->create_user();
+        $base = time() - WEEKSECS;
+
+        // Warm up table_exists / schema metadata caches before measuring reads.
+        helper::relink_pending_pdfannotator_captures((int) $studentone->id, $cmid);
+
+        // Single capture + matching comment + pending tiny_cursive_comments row.
+        $onefile = $this->create_pending_capture($studentone->id, $courseid, $cmid, $base, 10);
+        $onecomment = $this->create_comment($studentone->id, $base + 12);
+        $DB->insert_record('tiny_cursive_comments', (object) [
+            'userid' => $studentone->id,
+            'cmid' => $cmid,
+            'modulename' => 'pdfannotator',
+            'resourceid' => 0,
+            'courseid' => $courseid,
+            'usercomment' => 'pending one',
+            'questionid' => 0,
+            'timemodified' => $base,
+        ]);
+
+        $readsbefore = $DB->perf_get_reads();
+        $oneresult = helper::relink_pending_pdfannotator_captures((int) $studentone->id, $cmid);
+        $readsone = $DB->perf_get_reads() - $readsbefore;
+
+        $this->assertSame(['linked' => 1, 'parked' => 0], $oneresult);
+        $this->assertEquals($onecomment, $DB->get_field('tiny_cursive_files', 'resourceid', ['id' => $onefile]));
+
+        // Five captures + five matching comments + pending tiny_cursive_comments row in one (userid, instance) group.
+        $manyfiles = [];
+        $manycomments = [];
+        for ($i = 0; $i < 5; $i++) {
+            $t = $base + ($i * HOURSECS);
+            $manyfiles[] = $this->create_pending_capture($studentmany->id, $courseid, $cmid, $t, 10);
+            $manycomments[] = $this->create_comment($studentmany->id, $t + 12);
+        }
+        $DB->insert_record('tiny_cursive_comments', (object) [
+            'userid' => $studentmany->id,
+            'cmid' => $cmid,
+            'modulename' => 'pdfannotator',
+            'resourceid' => 0,
+            'courseid' => $courseid,
+            'usercomment' => 'pending many',
+            'questionid' => 0,
+            'timemodified' => $base,
+        ]);
+
+        $readsbefore = $DB->perf_get_reads();
+        $manyresult = helper::relink_pending_pdfannotator_captures((int) $studentmany->id, $cmid);
+        $readsmany = $DB->perf_get_reads() - $readsbefore;
+
+        $this->assertSame(['linked' => 5, 'parked' => 0], $manyresult);
+        $this->assertSame($readsone, $readsmany);
+        foreach ($manyfiles as $idx => $fid) {
+            $this->assertEquals($manycomments[$idx], $DB->get_field('tiny_cursive_files', 'resourceid', ['id' => $fid]));
+        }
+        $this->assertEquals(
+            $manycomments[0],
+            $DB->get_field('tiny_cursive_comments', 'resourceid', ['userid' => $studentmany->id, 'cmid' => $cmid])
+        );
+    }
 }

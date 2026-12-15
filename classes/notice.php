@@ -45,15 +45,6 @@ class notice {
     /** User preference mirroring the acknowledged notice version (a cache of the table). */
     public const PREFERENCE = 'tiny_cursive_noticeversion';
 
-    /** Acknowledgement state: gating is disabled so no acknowledgement is expected. */
-    public const STATE_NOTREQUIRED = 'notrequired';
-
-    /** Acknowledgement state: the user has acknowledged the current notice version. */
-    public const STATE_ACKNOWLEDGED = 'acknowledged';
-
-    /** Acknowledgement state: gating is on and the user has not acknowledged the current version. */
-    public const STATE_PENDING = 'pending';
-
     /**
      * Whether the transparency notice gate is switched on by the administrator.
      *
@@ -205,22 +196,6 @@ class notice {
             return false;
         }
         return !self::has_acknowledged((int) $USER->id);
-    }
-
-    /**
-     * Acknowledgement state of a user, for the reporting layer.
-     *
-     * Lets reports distinguish "no data because the user has not acknowledged" from
-     * "no data captured".
-     *
-     * @param int $userid
-     * @return string One of the STATE_* constants.
-     */
-    public static function get_user_state(int $userid): string {
-        if (!self::is_enabled()) {
-            return self::STATE_NOTREQUIRED;
-        }
-        return self::has_acknowledged($userid) ? self::STATE_ACKNOWLEDGED : self::STATE_PENDING;
     }
 
     /**
