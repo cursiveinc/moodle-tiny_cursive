@@ -78,7 +78,7 @@ $PAGE->set_context(context_system::instance());
 $PAGE->set_url($url);
 // A distinct title per report page (2.4.2).
 $PAGE->set_title(get_string('report_title_user', 'tiny_cursive', [
-    'fullname' => fullname($user),
+    'fullname' => fullname($access['user']),
     'course'   => $courseid ? format_string(get_course($courseid)->fullname) : get_string('allcourses', 'tiny_cursive'),
 ]));
 $PAGE->set_heading(get_string('student_writing_statics', 'tiny_cursive'));

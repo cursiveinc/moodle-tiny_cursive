@@ -240,11 +240,9 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             ];
         }
 
-        $disabledall = get_config('tiny_cursive', 'disabledall');
         foreach ($courses as $course) {
-            $cursive = get_config('tiny_cursive', "cursive-$course->id");
-
-            if ($cursive == '1' || ($cursive === false && $disabledall !== '1')) {
+            // Same precedence as the editor and tiny_cursive_status(): per-course override, else the site flag.
+            if (constants::is_course_enabled((int) $course->id)) {
                 $courseoptions[] = [
                     'value'    => $course->id,
                     'label'    => format_string($course->fullname),
@@ -292,8 +290,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         foreach ($data as &$user) {
             $courseid = $user->courseid;
             $lastupdate = $user->timemodified > $lastupdate ? $user->timemodified : $lastupdate;
-            $cursive = get_config('tiny_cursive', "cursive-$courseid");
-            if ($cursive == '0' || ($cursive === false && $disabledall === '1')) {
+            if (!constants::is_course_enabled((int) $courseid)) {
                 continue;
             }
 
@@ -347,9 +344,10 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $userdata[] = $row;
         }
 
-        $title = fullname($user ?? $USER);
-
+        // The heading names the user the report is about, whether or not this page has rows.
         $profile = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
+        $title = fullname($profile);
+
         echo $this->output->render_from_template(
             'tiny_cursive/writing_report',
             [

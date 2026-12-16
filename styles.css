@@ -356,7 +356,8 @@ body#page-cws #region-main > div {
 
 .tiny_cursive-main {
     display: grid;
-    grid-template-columns: 200px auto;
+    /* minmax(0, 1fr): the content column never exceeds the modal, whatever the pasted text's longest token. */
+    grid-template-columns: 200px minmax(0, 1fr);
     background-color: #f3f3f3;
     max-height: 100%;
 }
@@ -1100,6 +1101,7 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     max-height: 150px;
     overflow-y: auto;
     word-wrap: break-word;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
     font-style: italic;
     transition: all 0.3s ease;
@@ -1327,6 +1329,7 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     max-height: 150px;
     overflow: auto;
     word-wrap: break-word;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
     display: block;
     padding: 8px;
