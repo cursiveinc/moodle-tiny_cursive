@@ -584,7 +584,7 @@ export default class Replay {
         return pasteEventsPanel;
     }
 
-    // Detect Ctrl+V paste events and sync with user comments
+    // Detect Ctrl+V / Cmd+V paste events (with or without Shift) and sync with user comments
     /** @private */
     identifyPasteEvents() {
         this.pasteTimestamps = [];
@@ -599,6 +599,8 @@ export default class Replay {
                     controlPressed = true;
                 } else if (event.key === 'Meta') {
                     metaPressed = true;
+                } else if (event.key === 'Shift') {
+                    // Shift is a modifier, not a reset: Ctrl+Shift+V (paste as plain text) keeps the Ctrl/Meta state.
                 } else if ((event.key === 'v' || event.key === 'V') && (controlPressed || metaPressed)) {
                     if (this.pastedEvents[pasteCount]) {
                         const timestamp = event.normalizedTime || 0;
