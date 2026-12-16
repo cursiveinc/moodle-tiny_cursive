@@ -138,19 +138,34 @@ class constants {
     }
 
     /**
-     * Get the active base URL for the Cursive Technology API.
-     * Reads from the tiny_cursive/python_server admin setting so the same
-     * value used for the ML server (upload/verify-token) is reused for the
-     * install-reporting endpoint too. Falls back to BASE_URL if not set.
+     * Get the unversioned base URL of the Cursive Technology API, for the
+     * install-reporting endpoint (API_END).
+     *
+     * The tiny_cursive/python_server admin setting carries the versioned base
+     * used by the ML endpoints (for example https://api.example.com/api/v3), but
+     * the installs route lives at /api without a version segment, so only the
+     * scheme, host and port of that setting are reused here. Falls back to
+     * BASE_URL when the setting is empty or not a URL.
      *
      * @return string
      */
     public static function base_url(): string {
-        $configured = get_config('tiny_cursive', 'python_server');
-        if (!empty($configured)) {
-            return rtrim($configured, '/');
+        $configured = trim((string) get_config('tiny_cursive', 'python_server'));
+        if ($configured === '') {
+            return self::BASE_URL;
         }
-        return self::BASE_URL;
+
+        $parts = parse_url($configured);
+        if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+            return self::BASE_URL;
+        }
+
+        $origin = $parts['scheme'] . '://' . $parts['host'];
+        if (!empty($parts['port'])) {
+            $origin .= ':' . $parts['port'];
+        }
+
+        return $origin . '/api';
     }
 
     /**
