@@ -548,6 +548,11 @@ class helper {
             $response = $curl->post($url, $json, $options);
             $decoded = self::check_request_response($curl, $response);
 
+            if ($decoded === null) {
+                // A client error (4xx): the route or configuration is wrong, so a retry cannot succeed.
+                return;
+            }
+
             if (empty($decoded['message'])) {
                 mtrace('tiny_cursive: remote platform returned no message. Response: '
                     . substr((string) json_encode($decoded), 0, 500));
@@ -564,9 +569,14 @@ class helper {
     /**
      * Checks the response from a curl request and handles errors
      *
+     * Transient failures (curl errors, 5xx, unexpected status, invalid JSON) throw so the
+     * calling ad hoc task is retried. A 4xx response is permanent (wrong route, bad
+     * credentials) and returns null so the task completes instead of retrying for days.
+     *
      * @param curl $curl The curl instance used for the request
      * @param string $response The response received from the request
-     * @return array|null The decoded JSON response or null if there were errors
+     * @return array|null The decoded JSON response, or null on a permanent (4xx) failure
+     * @throws moodle_exception On a transient failure
      */
     private static function check_request_response($curl, $response) {
         // Curl-level error (network / DNS / TLS failure).
@@ -579,6 +589,12 @@ class helper {
         // HTTP status validation.
         $info = $curl->get_info();
         $httpcode = $info['http_code'] ?? 0;
+
+        if ($httpcode >= 400 && $httpcode < 500) {
+            mtrace('tiny_cursive: HTTP request rejected (' . $httpcode . '), not retrying. Response: '
+                . substr((string) $response, 0, 500));
+            return null;
+        }
 
         if ($httpcode < 200 || $httpcode >= 300) {
             $errmsg = 'tiny_cursive: HTTP request failed. Code: ' . $httpcode
