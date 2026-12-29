@@ -634,7 +634,7 @@ final class manager_test extends advanced_testcase {
         $this->submit(self::FIXTURE);
         $this->assertCount(1, $DB->get_records(manager::TABLE));
 
-        if (class_exists(\core_courseformat\formatactions::class)) {
+        if (method_exists(\core_courseformat\local\cmactions::class, 'delete')) {
             \core_courseformat\formatactions::cm($this->course->id)->delete((int) $this->assign->cmid);
         } else {
             course_delete_module($this->assign->cmid);
