@@ -133,7 +133,7 @@
         <FIELD NAME="resourceid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Submission id within the module."/>
         <FIELD NAME="fileid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="files.id of the PDF when it was last seen."/>
         <FIELD NAME="contenthash" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="SHA-1 content hash of the PDF."/>
-        <FIELD NAME="filename" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Name of the uploaded PDF."/>
+        <FIELD NAME="filename" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Name of the uploaded PDF."/>
         <FIELD NAME="attestationid" TYPE="char" LENGTH="36" NOTNULL="true" SEQUENCE="false" COMMENT="Attestation uuid on the verification site."/>
         <FIELD NAME="verifyurl" TYPE="char" LENGTH="1333" NOTNULL="true" SEQUENCE="false" COMMENT="Verification page link as read from the PDF."/>
         <FIELD NAME="sharemode" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="secure" SEQUENCE="false" COMMENT="public or secure."/>
