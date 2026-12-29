@@ -22,7 +22,9 @@
  * @author kuldeep singh <mca.kuldeep.sekhon@gmail.com>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 use tiny_cursive\constants;
+
 /**
  * tiny_cursive_renderer
  */
@@ -36,17 +38,28 @@ class tiny_cursive_renderer extends plugin_renderer_base {
      * @param int $limit Number of records per page
      * @param string $baseurl Base URL for pagination links
      * @param array $uploads PDF uploads grouped by student and activity, from manager::uploads_for_report().
+     * @param string $source Active source filter ('all', 'capture', or 'pdf').
      * @return void
      * @throws coding_exception
      * @throws dml_exception
      * @throws moodle_exception
      */
-    public function timer_report($users, $courseid, $page = 0, $limit = 5, $baseurl = '', array $uploads = []) {
+    public function timer_report(
+        $users,
+        $courseid,
+        $page = 0,
+        $limit = 5,
+        $baseurl = '',
+        array $uploads = [],
+        string $source = 'all'
+    ) {
         global $CFG;
         require_once($CFG->dirroot . "/lib/editor/tiny/plugins/cursive/lib.php");
 
-        $totalcount = $users['count'];
-        $data       = $users['data'];
+        $showcaptures = ($source === 'all' || $source === 'capture');
+        $showpdfs = ($source === 'all' || $source === 'pdf');
+        $totalcount = (int) ($users['count'] ?? 0);
+        $data       = $showcaptures ? ($users['data'] ?? []) : [];
         $configs = get_config('tiny_cursive');
         $configs = array_filter((array)$configs, fn($key) => str_starts_with($key, 'CUR'), ARRAY_FILTER_USE_KEY);
         $modinfo  = get_fast_modinfo($courseid);
@@ -59,10 +72,10 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             }
         }
         $customtitles = [
-            'forum' => $this->get_custom_titles($titleids['forum'], 'forum'),
-            'diary' => $this->get_custom_titles($titleids['diary'], 'diary'),
+            'forum' => $showcaptures ? $this->get_custom_titles($titleids['forum'], 'forum') : [],
+            'diary' => $showcaptures ? $this->get_custom_titles($titleids['diary'], 'diary') : [],
         ];
-        $questions = $this->get_report_questions($data, $cms);
+        $questions = $showcaptures ? $this->get_report_questions($data, $cms) : [];
 
         $dwnldicon = $this->output->pix_icon(
             'download',
@@ -77,6 +90,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             'disabled' => 'disabled',
         ]);
 
+        $dateformat = get_string('strftimedatetimeshort', 'langconfig');
         $userdata      = [];
 
         foreach ($data as $user) {
@@ -107,11 +121,15 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             }
 
             $row               = [];
+            $row['source']     = 'capture';
+            $row['ispdf']      = false;
             $row['fileid']     = $user->fileid;
+            $row['subtext']    = get_string('report_attempt_ref', 'tiny_cursive', $user->fileid);
             $row['username']   = fullname($user);
             $row['email']      = $user->email;
             $row['modulename'] = $module->name;
-            $row['timestamp']  = userdate($user->timemodified, get_string('strftimedaydatetime', 'langconfig'));
+            $row['timestamp']  = userdate($user->timemodified, $dateformat);
+            $row['sourcelabel'] = get_string('report_source_capture', 'tiny_cursive');
             $row['analytics']  = html_writer::div(
                 $placeholder,
                 'analytic-modal',
@@ -151,6 +169,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         // ("pdf{user}c{cm}") so a student with both a capture and an upload in one activity never
         // shares a modal id with the capture row, and their modal is fed by the per-student payload.
         $uploadrows = [];
+        $sharedkeys = [];
         foreach ($uploads as $upload) {
             $cm = $cms[$upload->cmid] ?? null;
             if (!$cm || !$upload->user) {
@@ -160,32 +179,136 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             if (isset($configs[$key]) && !(int)$configs[$key]) {
                 continue;
             }
+            $keystatus = $upload->keystatus ?? '';
+            if ($keystatus === 'shared') {
+                foreach ($upload->kids as $kid) {
+                    $sharedkeys[$kid] = true;
+                }
+            }
+            $keyshortlabel = $keystatus !== ''
+                ? get_string('report_key_' . $keystatus . '_short', 'tiny_cursive')
+                : '';
+            $primarykey = $upload->kids[0] ?? '';
+            $shortkey = core_text::strlen($primarykey) > 10
+                ? core_text::substr($primarykey, 0, 6) . "\u{2026}" . core_text::substr($primarykey, -4)
+                : $primarykey;
+            $keytitle = $primarykey !== '' && !empty($upload->keynote)
+                ? get_string('report_key_title', 'tiny_cursive', (object) [
+                    'key' => $primarykey,
+                    'note' => $upload->keynote,
+                ])
+                : $primarykey;
+
+            $allverified = $upload->count > 0 && $upload->verified === $upload->count;
+            $sourcebadge = $allverified
+                ? get_string('report_source_pdf_verified', 'tiny_cursive')
+                : get_string('report_source_pdf_count', 'tiny_cursive', (object) [
+                    'verified' => $upload->verified,
+                    'count' => $upload->count,
+                ]);
+
             $uploadrows[] = [
-                'username'   => fullname($upload->user),
-                'email'      => $upload->user->email,
-                'modulename' => $cm->name,
-                'files'      => implode(', ', $upload->files),
-                'timestamp'  => userdate($upload->latest, get_string('strftimedaydatetime', 'langconfig')),
-                'status'     => get_string('report_uploads_confirmed', 'tiny_cursive', (object) [
+                'source'        => 'pdf',
+                'ispdf'         => true,
+                'username'      => fullname($upload->user),
+                'email'         => $upload->user->email,
+                'modulename'    => $cm->name,
+                'subtext'       => implode(', ', $upload->files),
+                'timestamp'     => userdate($upload->latest, $dateformat),
+                'sourcelabel'   => $sourcebadge,
+                'status'        => get_string('report_uploads_confirmed', 'tiny_cursive', (object) [
                     'verified' => $upload->verified,
                     'count' => $upload->count,
                 ]),
-                'keys'       => implode(', ', $upload->kids),
-                'keynote'    => $upload->keynote,
-                'analytics'  => html_writer::div($placeholder, 'analytic-modal-upload', [
+                'allverified'   => $allverified,
+                'keys'          => $primarykey,
+                'shortkey'      => $shortkey,
+                'keystatus'     => $keystatus,
+                'keyshortlabel' => $keyshortlabel,
+                'keytitle'      => $keytitle,
+                'keynote'       => $upload->keynote,
+                'analytics'     => html_writer::div($placeholder, 'analytic-modal-upload', [
                     'data-cmid'   => $upload->cmid,
                     'data-userid' => $upload->userid,
                     'data-id'     => "pdf{$upload->userid}c{$upload->cmid}",
                 ]),
+                'download'      => '',
             ];
         }
 
+        $capturecount = $totalcount;
+        $pdfcount = count($uploadrows);
+        if ($limit > 0) {
+            $offset = $page * $limit;
+            if ($source === 'capture') {
+                $pagedrows = $userdata;
+                $activetotal = $capturecount;
+            } else if ($source === 'pdf') {
+                $pagedrows = array_slice($uploadrows, $offset, $limit);
+                $activetotal = $pdfcount;
+            } else {
+                $activetotal = $capturecount + $pdfcount;
+                if ($offset < $capturecount) {
+                    $pagedrows = $userdata;
+                    if ($offset + $limit > $capturecount) {
+                        $remaining = max(0, $limit - count($pagedrows));
+                        $pagedrows = array_merge($pagedrows, array_slice($uploadrows, 0, $remaining));
+                    }
+                } else {
+                    $pagedrows = array_slice($uploadrows, $offset - $capturecount, $limit);
+                }
+            }
+        } else {
+            $allrows = array_merge($showcaptures ? $userdata : [], $showpdfs ? $uploadrows : []);
+            $activetotal = count($allrows);
+            $pagedrows = $allrows;
+        }
+        $sharedkeylist = implode(', ', array_keys($sharedkeys));
+        $base = $baseurl instanceof moodle_url ? $baseurl : new moodle_url($baseurl);
+
+        $filterurl = static function (string $target) use ($base): string {
+            $url = new moodle_url($base);
+            $url->param('source', $target);
+            $url->remove_params('page');
+            return $url->out(false);
+        };
+
+        $perpageoptions = [];
+        foreach ([10, 20, 50] as $size) {
+            $perpageurl = new moodle_url($base);
+            $perpageurl->param('perpage', $size);
+            $perpageurl->remove_params('page');
+            $perpageoptions[] = [
+                'value' => $size,
+                'url' => $perpageurl->out(false),
+                'active' => $limit === $size,
+            ];
+        }
+        $showperpage = ($capturecount + $pdfcount) > 10 || $limit !== 10;
+
         echo $this->output->render_from_template('tiny_cursive/writing_activity_report', [
-            'userdata' => $userdata,
-            'uploads' => $uploadrows,
-            'hasuploads' => !empty($uploadrows),
+            'rows' => $pagedrows,
+            'hasrows' => !empty($pagedrows),
+            'hasuploads' => $showpdfs && $pdfcount > 0,
+            'showfilters' => $pdfcount > 0,
+            'showtoolbar' => $pdfcount > 0 || $showperpage,
+            'showperpage' => $showperpage,
+            'perpageoptions' => $perpageoptions,
+            'filterall' => get_string('report_filter_all', 'tiny_cursive', $capturecount + $pdfcount),
+            'filtercaptures' => get_string('report_filter_captures', 'tiny_cursive', $capturecount),
+            'filterpdfs' => get_string('report_filter_pdfs', 'tiny_cursive', $pdfcount),
+            'filterallurl' => $filterurl('all'),
+            'filtercapturesurl' => $filterurl('capture'),
+            'filterpdfsurl' => $filterurl('pdf'),
+            'filterallactive' => $source === 'all',
+            'filtercapturesactive' => $source === 'capture',
+            'filterpdfsactive' => $source === 'pdf',
+            'hassharedkeys' => $showpdfs && !empty($sharedkeys),
+            'sharedkeybanner' => get_string('report_shared_key_banner', 'tiny_cursive', $sharedkeylist),
         ]);
-        echo $this->output->paging_bar($totalcount, $page, $limit, $baseurl);
+        if ($limit > 0 && $activetotal > $limit) {
+            echo $this->output->paging_bar($activetotal, $page, $limit, $baseurl);
+        }
     }
 
     /**

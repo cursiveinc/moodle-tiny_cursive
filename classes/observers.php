@@ -368,6 +368,7 @@ class observers {
             if (preg_match('/"original_course_id";[is]:\d+:"?(\d+)"?/', $raw, $matches)) {
                 return (int) $matches[1];
             }
+            // phpcs:ignore moodle.PHP.ForbiddenFunctions.Found
             $controller = @unserialize($raw, ['allowed_classes' => false]);
             return self::find_original_courseid($controller);
         } catch (\Exception $e) {

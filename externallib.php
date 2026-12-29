@@ -805,7 +805,8 @@ class cursive_json_func_data extends external_api {
         // Attestations read from the PDFs this user uploaded, shown in the analytics modal.
         $data['attestations'] = \tiny_cursive\local\attestation\manager::for_payload(
             (int) $params['cmid'],
-            (int) $params['id']
+            (int) $params['id'],
+            true
         );
         $data['hasattestations'] = !empty($data['attestations']);
         $data = \tiny_cursive\local\attestation\manager::apply_to_payload($data);

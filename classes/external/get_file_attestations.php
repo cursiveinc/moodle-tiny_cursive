@@ -66,14 +66,17 @@ class get_file_attestations extends external_api {
         self::validate_context($context);
 
         $userids = array_values(array_unique(array_map('intval', $params['userids'])));
+        $canviewall = has_capability('tiny/cursive:view', $context);
         $own = count($userids) === 1 && $userids[0] === (int) $USER->id;
-        if ($own) {
+        if ($own && !$canviewall) {
             require_capability('tiny/cursive:writingreport', $context);
         } else {
             require_capability('tiny/cursive:view', $context);
         }
 
-        $records = $userids ? manager::get_for_users($params['cmid'], $userids) : manager::get_for_cm($params['cmid']);
+        $records = $userids
+            ? manager::get_for_users($params['cmid'], $userids, $canviewall)
+            : manager::get_for_cm($params['cmid']);
         return array_map([manager::class, 'to_external'], array_values($records));
     }
 

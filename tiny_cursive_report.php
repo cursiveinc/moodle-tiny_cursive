@@ -46,6 +46,12 @@ $orderby  = optional_param('orderby', 'id', PARAM_ALPHA);
 $page     = optional_param('page', 0, PARAM_INT);
 $xaxis    = optional_param('xaxis', 'time', PARAM_ALPHA);
 $yaxis    = optional_param('yaxis', 'effort', PARAM_ALPHA);
+$source   = optional_param('source', 'all', PARAM_ALPHA);
+
+$allowedsources = ['all', 'capture', 'pdf'];
+if (!in_array($source, $allowedsources, true)) {
+    $source = 'all';
+}
 
 $allowedaxes = ['time', 'effort', 'words'];
 
@@ -61,8 +67,11 @@ if (!in_array($yaxis, $allowedaxes) || $yaxis === $xaxis) {
     }
 }
 
-$limit   = 5;
-$perpage = $page * $limit;
+$limit = optional_param('perpage', 10, PARAM_INT);
+$allowedperpage = [10, 20, 50];
+if (!in_array($limit, $allowedperpage, true)) {
+    $limit = 10;
+}
 
 $params = [
     '_qf__userreportform' => 1,
@@ -70,6 +79,8 @@ $params = [
     'moduleid'            => $moduleid,
     'userid'              => $userid,
     'orderby'             => $orderby,
+    'source'              => $source,
+    'perpage'             => $limit,
     'submitbutton'        => 'Submit',
 ];
 $url = new moodle_url('/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php', $params);
@@ -171,6 +182,9 @@ echo html_writer::start_div('cursive-card-body p-0');
 /** @var tiny_cursive_renderer $renderer */
 $renderer = $PAGE->get_renderer('tiny_cursive');
 
+$attemptspage = $source === 'pdf' ? 0 : $page;
+$attemptslimit = $source === 'pdf' ? 1 : $limit;
+
 if ($formdata = $mform->get_data()) {
     if ($formdata->courseid) {
         $context = context_course::instance($courseid);
@@ -181,23 +195,28 @@ if ($formdata = $mform->get_data()) {
         $formdata->courseid,
         $formdata->moduleid,
         $orderby,
-        $page,
-        $limit
+        $attemptspage,
+        $attemptslimit
     );
     $uploads = \tiny_cursive\local\attestation\manager::uploads_for_report(
         (int) $formdata->courseid,
         (int) $formdata->moduleid,
         (int) $formdata->userid
     );
-    echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads);
-    $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $formdata->userid);
-    $chart->render($xaxis, $yaxis);
+    echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads, $source);
+    $chart = new \tiny_cursive\local\page\visualization(
+        (int) $formdata->courseid,
+        '',
+        (int) $formdata->moduleid,
+        $formdata->userid
+    );
+    $chart->render($xaxis, $yaxis, $source);
 } else {
-    $users = tiny_cursive_get_user_attempts_data($userid, $courseid, $moduleid, $orderby, $page, $limit);
+    $users = tiny_cursive_get_user_attempts_data($userid, $courseid, $moduleid, $orderby, $attemptspage, $attemptslimit);
     $uploads = \tiny_cursive\local\attestation\manager::uploads_for_report((int) $courseid, (int) $moduleid, (int) $userid);
-    echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads);
+    echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads, $source);
     $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $userid);
-    $chart->render($xaxis, $yaxis);
+    $chart->render($xaxis, $yaxis, $source);
 }
 
 echo html_writer::end_div(); // End .cursive-card-body.

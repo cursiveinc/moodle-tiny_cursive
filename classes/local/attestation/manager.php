@@ -134,6 +134,61 @@ class manager {
     }
 
     /**
+     * Whether a verification URL uses HTTPS on a trusted host (without embedded credentials).
+     *
+     * @param string|null $url
+     * @return bool
+     */
+    public static function is_trusted_url(?string $url): bool {
+        if ($url === null || $url === '') {
+            return false;
+        }
+        $parts = parse_url($url);
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+        if (core_text::strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
+            return false;
+        }
+        return self::is_trusted_host($parts['host'] ?? null);
+    }
+
+    /**
+     * Resolve a redirect Location header against the current URL, allowing only trusted HTTPS targets.
+     *
+     * @param string $baseurl The URL that returned the redirect response.
+     * @param string $location The raw Location header value.
+     * @return string|null The resolved trusted HTTPS URL, or null when invalid or untrusted.
+     */
+    public static function resolve_redirect_url(string $baseurl, string $location): ?string {
+        $location = trim($location);
+        if ($location === '' || preg_match('/[\x00-\x20\x7f]/', $location)) {
+            return null;
+        }
+        if (str_starts_with($location, '//')) {
+            $location = 'https:' . $location;
+        }
+        if (preg_match('~^[a-z][a-z0-9+.-]*://~i', $location)) {
+            return self::is_trusted_url($location) ? $location : null;
+        }
+
+        $parts = parse_url($baseurl);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return null;
+        }
+        $origin = 'https://' . core_text::strtolower($parts['host'])
+            . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
+        if (str_starts_with($location, '/')) {
+            $resolved = $origin . $location;
+        } else {
+            $basepath = $parts['path'] ?? '/';
+            $dir = rtrim(substr($basepath, 0, (int) strrpos($basepath, '/') + 1), '/');
+            $resolved = $origin . ($dir !== '' ? $dir : '') . '/' . $location;
+        }
+        return self::is_trusted_url($resolved) ? $resolved : null;
+    }
+
+    /**
      * Scan the files of a submission and record the attestations they carry.
      *
      * Files that are no longer part of the submission take their attestations with them, so
@@ -167,7 +222,7 @@ class manager {
                 continue;
             }
             foreach (pdf_parser::extract($file->get_content()) as $item) {
-                if ($item['verifyurl'] === null || !self::is_trusted_host($item['host'])) {
+                if (!self::is_trusted_url($item['verifyurl'])) {
                     $host = $item['host'] ?? '?';
                     debugging("tiny_cursive: ignoring attestation link to untrusted host {$host}", DEBUG_DEVELOPER);
                     continue;
@@ -298,9 +353,10 @@ class manager {
      *
      * @param int $cmid
      * @param int[] $userids
+     * @param bool $showshared Whether to include cross-account key sharing details (graders only).
      * @return stdClass[]
      */
-    public static function get_for_users(int $cmid, array $userids): array {
+    public static function get_for_users(int $cmid, array $userids, bool $showshared = true): array {
         global $DB;
 
         $userids = array_values(array_unique(array_map('intval', $userids)));
@@ -310,7 +366,8 @@ class manager {
         [$insql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
         $params['cmid'] = $cmid;
         $order = 'userid ASC, timecreated DESC, id DESC';
-        return self::annotate_keys($DB->get_records_select(self::TABLE, "cmid = :cmid AND userid {$insql}", $params, $order));
+        $records = $DB->get_records_select(self::TABLE, "cmid = :cmid AND userid {$insql}", $params, $order);
+        return self::annotate_keys($records, $showshared);
     }
 
     /**
@@ -319,14 +376,16 @@ class manager {
      * The attestation id changes with every document; the key fingerprint is what stays with a
      * writer's device. So the useful questions for a grader are whether this student's other
      * uploads were signed by the same key, whether this upload introduces a key the student has not
-     * used before, and whether the same key has turned up under another account. Each row gets
-     * keystatus (first, same, new or shared), keyuploads (this student's other documents under the
-     * same key), otherkeys (the student's other keys) and sharedaccounts (other users with this key).
+     * used before, and (when $showshared is true) whether the same key has turned up under another
+     * account. Each row gets keystatus (first, same, new or shared), keyuploads (this student's
+     * other documents under the same key), otherkeys (the student's other keys) and sharedaccounts
+     * (other users with this key, 0 when $showshared is false).
      *
      * @param stdClass[] $records
+     * @param bool $showshared Whether to check across other users' accounts (graders only).
      * @return stdClass[] The same rows, annotated.
      */
-    public static function annotate_keys(array $records): array {
+    public static function annotate_keys(array $records, bool $showshared = true): array {
         global $DB;
 
         $userids = [];
@@ -354,12 +413,14 @@ class manager {
             $documents[(int) $row->userid][$row->kid][$row->attestationid] = true;
         }
 
-        // Every user who has uploaded something signed by the keys involved.
-        [$ksql, $kparams] = $DB->get_in_or_equal(array_keys($kids), SQL_PARAMS_NAMED, 'k');
+        // Every user who has uploaded something signed by the keys involved (graders only).
         $holders = [];
-        $rows = $DB->get_records_select(self::TABLE, "kid {$ksql}", $kparams, '', 'id, kid, userid');
-        foreach ($rows as $row) {
-            $holders[$row->kid][(int) $row->userid] = true;
+        if ($showshared) {
+            [$ksql, $kparams] = $DB->get_in_or_equal(array_keys($kids), SQL_PARAMS_NAMED, 'k');
+            $rows = $DB->get_records_select(self::TABLE, "kid {$ksql}", $kparams, '', 'id, kid, userid');
+            foreach ($rows as $row) {
+                $holders[$row->kid][(int) $row->userid] = true;
+            }
         }
 
         foreach ($records as $record) {
@@ -370,7 +431,7 @@ class manager {
             $mine = $documents[$userid] ?? [];
             $samekey = $mine[$record->kid] ?? [];
             unset($samekey[$record->attestationid]);
-            $others = $holders[$record->kid] ?? [];
+            $others = $showshared ? ($holders[$record->kid] ?? []) : [];
             unset($others[$userid]);
 
             $record->keyuploads = count($samekey);
@@ -466,10 +527,15 @@ class manager {
      *
      * @param int $cmid
      * @param int $userid
+     * @param bool|null $showshared Whether to include cross-account key sharing (null = check tiny/cursive:view).
      * @return array
      */
-    public static function for_payload(int $cmid, int $userid): array {
-        return array_map([self::class, 'to_external'], array_values(self::get_for_users($cmid, [$userid])));
+    public static function for_payload(int $cmid, int $userid, ?bool $showshared = null): array {
+        if ($showshared === null) {
+            $context = \context_module::instance($cmid, IGNORE_MISSING);
+            $showshared = $context ? has_capability('tiny/cursive:view', $context) : false;
+        }
+        return array_map([self::class, 'to_external'], array_values(self::get_for_users($cmid, [$userid], $showshared)));
     }
 
     /**
@@ -544,15 +610,15 @@ class manager {
             return 'missing';
         }
 
-        $parts = parse_url($record->verifyurl);
-        $host = core_text::strtolower((string) ($parts['host'] ?? ''));
-        if (!self::is_trusted_host($host) || !pdf_parser::is_attestation_id($record->attestationid)) {
+        if (!self::is_trusted_url($record->verifyurl) || !pdf_parser::is_attestation_id($record->attestationid)) {
             return self::set_status($record, self::STATUS_FAILED);
         }
 
+        $parts = parse_url($record->verifyurl);
+        $host = core_text::strtolower((string) ($parts['host'] ?? ''));
+
         if ($record->sharemode === pdf_parser::MODE_PUBLIC) {
-            $origin = (($parts['scheme'] ?? 'https') === 'http' ? 'http' : 'https') . '://' . $host
-                . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
+            $origin = 'https://' . $host . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
             return self::lookup_public($record, $origin . self::LOOKUP_PATH . $record->attestationid);
         }
         return self::lookup_secure($record);
@@ -617,28 +683,54 @@ class manager {
      * Confirm a secure attestation by opening the token-gated verification page the link points at.
      *
      * The REST route does not describe secure attestations; the page does, to whoever holds the
-     * link's token. Redirects (the site adds a trailing slash) are followed only within a trusted
-     * host. An unrecognised page leaves the row as a bare secure link.
+     * link's token. Redirects (the site adds a trailing slash) are followed manually up to 3 hops,
+     * validating that every target stays HTTPS on a trusted host before requesting it. An
+     * unrecognised page leaves the row as a bare secure link.
      *
      * @param stdClass $record
      * @return string The status key.
      * @throws moodle_exception When the site could not be reached.
      */
     protected static function lookup_secure(stdClass $record): string {
-        $curl = new curl();
-        $curl->setHeader(['Accept: text/html']);
-        $response = $curl->get($record->verifyurl, [], [
-            'CURLOPT_TIMEOUT' => 20,
-            'CURLOPT_CONNECTTIMEOUT' => 10,
-            'CURLOPT_FOLLOWLOCATION' => 1,
-            'CURLOPT_MAXREDIRS' => 3,
-        ]);
-        $code = self::response_code($curl, $response, $record->verifyurl);
+        $url = $record->verifyurl;
+        $maxredirs = 3;
+        $response = '';
+        $code = 0;
 
-        $finalhost = parse_url((string) ($curl->get_info()['url'] ?? ''), PHP_URL_HOST);
-        if ($finalhost && !self::is_trusted_host($finalhost)) {
-            return self::set_status($record, self::STATUS_FAILED);
+        for ($hop = 0; $hop <= $maxredirs; $hop++) {
+            if (!self::is_trusted_url($url)) {
+                return self::set_status($record, self::STATUS_FAILED);
+            }
+
+            $curl = new curl();
+            $curl->setHeader(['Accept: text/html']);
+            $response = $curl->get($url, [], [
+                'CURLOPT_TIMEOUT' => 20,
+                'CURLOPT_CONNECTTIMEOUT' => 10,
+                'CURLOPT_FOLLOWLOCATION' => 0,
+            ]);
+            $code = self::response_code($curl, $response, $url);
+
+            if (in_array($code, [301, 302, 303, 307, 308], true)) {
+                $location = (string) ($curl->get_info()['redirect_url'] ?? '');
+                if ($location === '') {
+                    foreach ($curl->getResponse() as $header => $value) {
+                        if (core_text::strtolower((string) $header) === 'location') {
+                            $location = is_array($value) ? (string) reset($value) : (string) $value;
+                            break;
+                        }
+                    }
+                }
+                $nexturl = self::resolve_redirect_url($url, $location);
+                if ($nexturl === null || $hop === $maxredirs) {
+                    return self::set_status($record, self::STATUS_FAILED);
+                }
+                $url = $nexturl;
+                continue;
+            }
+            break;
         }
+
         if ($code === 404) {
             return self::set_status($record, self::STATUS_NOTFOUND);
         }
@@ -683,6 +775,9 @@ class manager {
      * @return array|null Keys as {@see store_answer()} expects, plus attestation_id.
      */
     public static function read_verify_page(string $html): ?array {
+        if (strlen($html) > 2 * 1024 * 1024) {
+            return null;
+        }
         if (!preg_match('~<span class="status-badge status-(verified|invalid)"~', $html, $m)) {
             return null;
         }

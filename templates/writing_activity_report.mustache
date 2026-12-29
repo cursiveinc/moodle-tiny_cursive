@@ -22,13 +22,37 @@ Template to display a student's writing report and analytics.
 
 Example context (json):
 {
-    "userdata": [
+    "showtoolbar": true,
+    "showfilters": true,
+    "showperpage": true,
+    "perpageoptions": [
+        {"value": 10, "url": "#", "active": true},
+        {"value": 20, "url": "#", "active": false},
+        {"value": 50, "url": "#", "active": false}
+    ],
+    "filterall": "All (2)",
+    "filtercaptures": "Captured (1)",
+    "filterpdfs": "PDF Uploads (1)",
+    "filterallurl": "#",
+    "filtercapturesurl": "#",
+    "filterpdfsurl": "#",
+    "filterallactive": true,
+    "filtercapturesactive": false,
+    "filterpdfsactive": false,
+    "hassharedkeys": false,
+    "sharedkeybanner": "",
+    "hasuploads": true,
+    "hasrows": true,
+    "rows": [
         {
-            "fileid": "1",
+            "source": "capture",
+            "ispdf": false,
             "username": "Essan",
             "email": "example@gmail.com",
-            "modulename": "assign",
-            "timestamp": "2023-12-01",
+            "modulename": "Essay",
+            "subtext": "Attempt 1",
+            "sourcelabel": "Capture",
+            "timestamp": "2026-12-01",
             "analytics": "<button>View</button>",
             "download": "<button>Download</button>"
         }
@@ -38,82 +62,111 @@ Example context (json):
 
 <div class="tiny_cursive-writing-report">
     <div class="tiny_cursive-writing-activity-report-body">
-        <div class="table-responsive">
-            <table class="tiny_cursive-writing-report-table table">
+        {{#showtoolbar}}
+        <nav class="tiny_cursive-unified-toolbar" aria-label="{{#str}}report_source, tiny_cursive{{/str}}">
+            {{#showfilters}}
+            <div class="tiny_cursive-source-filters">
+                <a href="{{filterallurl}}" class="tiny_cursive-source-filter{{#filterallactive}} is-active{{/filterallactive}}"{{#filterallactive}} aria-current="page"{{/filterallactive}}>{{filterall}}</a>
+                <a href="{{filtercapturesurl}}" class="tiny_cursive-source-filter{{#filtercapturesactive}} is-active{{/filtercapturesactive}}"{{#filtercapturesactive}} aria-current="page"{{/filtercapturesactive}}>{{filtercaptures}}</a>
+                <a href="{{filterpdfsurl}}" class="tiny_cursive-source-filter{{#filterpdfsactive}} is-active{{/filterpdfsactive}}"{{#filterpdfsactive}} aria-current="page"{{/filterpdfsactive}}>{{filterpdfs}}</a>
+            </div>
+            {{/showfilters}}
+            {{#showperpage}}
+            <div class="tiny_cursive-perpage" role="group" aria-label="{{#str}}report_perpage, tiny_cursive{{/str}}">
+                <span class="tiny_cursive-perpage-label">{{#str}}report_perpage, tiny_cursive{{/str}}:</span>
+                <div class="tiny_cursive-source-filters">
+                    {{#perpageoptions}}
+                    <a href="{{url}}" class="tiny_cursive-source-filter{{#active}} is-active{{/active}}"{{#active}} aria-current="true"{{/active}}>{{value}}</a>
+                    {{/perpageoptions}}
+                </div>
+            </div>
+            {{/showperpage}}
+        </nav>
+        {{/showtoolbar}}
+        {{#hassharedkeys}}
+        <div class="tiny_cursive-shared-key-banner" role="note">
+            <span>{{sharedkeybanner}}</span>
+        </div>
+        {{/hassharedkeys}}
+        <div class="table-responsive" {{#hasuploads}}data-region="tiny_cursive-report-uploads"{{/hasuploads}}>
+            <table class="tiny_cursive-writing-report-table tiny_cursive-unified-table table">
                 <caption class="sr-only visually-hidden">{{#str}}student_writing_statics, tiny_cursive{{/str}}</caption>
                 <thead>
                     <tr>
-                        <th scope="col">{{#str}}attemptid, tiny_cursive{{/str}}</th>
                         <th scope="col">{{#str}}fullname, tiny_cursive{{/str}}</th>
-                        <th scope="col">{{#str}}email, tiny_cursive{{/str}}</th>
                         <th scope="col">{{#str}}module_name, tiny_cursive{{/str}}</th>
+                        <th scope="col">{{#str}}report_source, tiny_cursive{{/str}}</th>
+                        {{#hasuploads}}
+                        <th scope="col">{{#str}}report_uploads_key, tiny_cursive{{/str}}</th>
+                        {{/hasuploads}}
                         <th scope="col">{{#str}}last_modified, tiny_cursive{{/str}}</th>
                         <th scope="col">{{#str}}analytics, tiny_cursive{{/str}}</th>
                         <th scope="col">{{#str}}download, tiny_cursive{{/str}}</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {{#userdata}}
-                    <tr class="tiny_cursive-writing-report-table-row">
-                        <td>{{fileid}}</td>
-                        <td>{{username}}</td>
-                        <td>{{email}}</td>
-                        <td>{{modulename}}</td>
-                        <td>{{timestamp}}</td>
+                    {{#rows}}
+                    <tr class="tiny_cursive-writing-report-table-row" data-row-source="{{source}}">
+                        <td>
+                            <div class="tiny_cursive-cell-primary">{{username}}</div>
+                            <div class="tiny_cursive-cell-secondary">{{email}}</div>
+                        </td>
+                        <td>
+                            <div class="tiny_cursive-cell-primary">{{modulename}}</div>
+                            {{#subtext}}
+                            <div class="tiny_cursive-cell-secondary tiny_cursive-cell-subtext" title="{{subtext}}">{{subtext}}</div>
+                            {{/subtext}}
+                        </td>
+                        <td>
+                            {{#ispdf}}
+                            <span class="tiny_cursive-source-badge tiny_cursive-source-badge--pdf{{#allverified}} is-verified{{/allverified}}" title="{{status}}">
+                                {{sourcelabel}}
+                            </span>
+                            {{/ispdf}}
+                            {{^ispdf}}
+                            <span class="tiny_cursive-source-badge tiny_cursive-source-badge--capture">
+                                {{sourcelabel}}
+                            </span>
+                            {{/ispdf}}
+                        </td>
+                        {{#hasuploads}}
+                        <td>
+                            {{#ispdf}}
+                                {{#shortkey}}
+                                <span class="tiny_cursive-key-pill tiny_cursive-key-pill--{{keystatus}}" title="{{keytitle}}">
+                                    <code>{{shortkey}}</code>{{#keyshortlabel}} &middot; {{keyshortlabel}}{{/keyshortlabel}}
+                                </span>
+                                {{/shortkey}}
+                                {{^shortkey}}
+                                <span class="tiny_cursive-cell-secondary">&mdash;</span>
+                                {{/shortkey}}
+                            {{/ispdf}}
+                            {{^ispdf}}
+                            <span class="tiny_cursive-cell-secondary">&mdash;</span>
+                            {{/ispdf}}
+                        </td>
+                        {{/hasuploads}}
+                        <td class="tiny_cursive-cell-date">{{timestamp}}</td>
                         <td>
                             {{{analytics}}}
                         </td>
                         <td>
+                            {{#download}}
                             {{{download}}}
+                            {{/download}}
+                            {{^download}}
+                            <span class="tiny_cursive-cell-secondary">&mdash;</span>
+                            {{/download}}
                         </td>
                     </tr>
-                    {{/userdata}}
-                    {{^userdata}}
+                    {{/rows}}
+                    {{^hasrows}}
                     <tr>
-                        <td colspan="7" class="text-center"> {{#str}}no_submission,tiny_cursive{{/str}}</td>
+                        <td colspan="{{#hasuploads}}7{{/hasuploads}}{{^hasuploads}}6{{/hasuploads}}" class="text-center">{{#str}}no_submission,tiny_cursive{{/str}}</td>
                     </tr>
-                    {{/userdata}}
+                    {{/hasrows}}
                 </tbody>
             </table>
         </div>
-        {{#hasuploads}}
-        <div class="tiny_cursive-report-uploads p-3" data-region="tiny_cursive-report-uploads">
-            <h3 class="h5 mb-1">{{#str}}report_uploads_heading, tiny_cursive{{/str}}</h3>
-            <p class="text-muted small mb-2">{{#str}}report_uploads_desc, tiny_cursive{{/str}}</p>
-            <div class="table-responsive">
-                <table class="tiny_cursive-writing-report-table table">
-                    <caption class="sr-only visually-hidden">{{#str}}report_uploads_heading, tiny_cursive{{/str}}</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">{{#str}}fullname, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}email, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}module_name, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}report_uploads_files, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}report_uploads_latest, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}report_uploads_status, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}report_uploads_key, tiny_cursive{{/str}}</th>
-                            <th scope="col">{{#str}}analytics, tiny_cursive{{/str}}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {{#uploads}}
-                        <tr class="tiny_cursive-writing-report-table-row">
-                            <td>{{username}}</td>
-                            <td>{{email}}</td>
-                            <td>{{modulename}}</td>
-                            <td>{{files}}</td>
-                            <td>{{timestamp}}</td>
-                            <td>{{status}}</td>
-                            <td>{{#keys}}<code>{{keys}}</code>{{/keys}}{{^keys}}&mdash;{{/keys}}{{#keynote}}<span class="d-block small text-muted">{{keynote}}</span>{{/keynote}}</td>
-                            <td>
-                                {{{analytics}}}
-                            </td>
-                        </tr>
-                        {{/uploads}}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        {{/hasuploads}}
     </div>
 </div>

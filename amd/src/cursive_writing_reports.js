@@ -142,7 +142,6 @@ export const init = (page, hasApiKey, csvOption) => {
                 args: {id: userid, modulename: 'assign', cmid: cmid},
             }])[0].done(response => {
                 const data = JSON.parse(response).res || {};
-                const filepath = data.filename || '';
 
                 if (!hasApiKey) {
                     $(this).html(replayButton(mid));
@@ -152,12 +151,13 @@ export const init = (page, hasApiKey, csvOption) => {
 
                 context.formattime = myEvents.formatedTime(data);
                 context.tabledata = data;
+                context.nodiffreplay = true;
 
                 const authIcon = myEvents.authorshipStatus(data.user_agent, data.first_file, data.score, scoreSetting);
                 myEvents.createModal(mid, context, '', replayInstances, authIcon);
                 myEvents.analytics(mid, templates, context, '', replayInstances, authIcon);
-                myEvents.checkDiff(mid, data.file_id, '', replayInstances, filepath);
-                myEvents.replyWriting(mid, filepath, '', replayInstances);
+                myEvents.checkDiff(mid, null, '', replayInstances, '');
+                myEvents.replyWriting(mid, '', '', replayInstances);
             }).fail(error => {
                 window.console.error(error);
                 $(this).html($('<span>').addClass('text-danger').attr('role', 'status').text(unavailableText));

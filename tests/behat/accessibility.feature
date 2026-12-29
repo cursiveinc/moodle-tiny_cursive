@@ -74,11 +74,10 @@ Feature: Cursive surfaces meet accessibility standards
     And I wait until ".modal.show [data-region='tiny_cursive-attestations']" "css_element" exists
     # The table is filled from the PDF, with the source note above the attestation list.
     Then ".modal.show [data-region='tiny_cursive-attestation-source']" "css_element" should exist
+    And the "Difference" "button" should be disabled
+    And the "Replay" "button" should be disabled
     And the ".modal.show" "css_element" should meet accessibility standards
     And the ".modal.show" "css_element" should meet accessibility standards with "best-practice" extra tests
-    When I click on "Difference" "button"
-    And I wait until ".modal.show .tiny_cursive_nopayload" "css_element" exists
-    Then the ".modal.show" "css_element" should meet accessibility standards
 
   Scenario: Course writing report
     Given I am on the "C1" "tiny_cursive > Course report" page logged in as teacher1

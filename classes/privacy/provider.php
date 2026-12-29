@@ -22,6 +22,7 @@
  * @author kuldeep singh <mca.kuldeep.sekhon@gmail.com>
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 namespace tiny_cursive\privacy;
 
 use core_privacy\local\request\approved_contextlist;
@@ -38,7 +39,6 @@ use core_privacy\local\request\transform;
 use context;
 use context_system;
 use tiny_cursive\notice;
-
 
 /**
  * Privacy Subsystem implementation for tiny_cursive.
@@ -113,11 +113,19 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
 
         $collection->add_database_table('tiny_cursive_attestation', [
             'userid' => 'privacy:metadata:database:tiny_cursive_attestation:userid',
+            'courseid' => 'privacy:metadata:database:tiny_cursive_attestation:courseid',
+            'cmid' => 'privacy:metadata:database:tiny_cursive_attestation:cmid',
+            'filename' => 'privacy:metadata:database:tiny_cursive_attestation:filename',
             'attestationid' => 'privacy:metadata:database:tiny_cursive_attestation:attestationid',
             'verifyurl' => 'privacy:metadata:database:tiny_cursive_attestation:verifyurl',
+            'sharemode' => 'privacy:metadata:database:tiny_cursive_attestation:sharemode',
+            'source' => 'privacy:metadata:database:tiny_cursive_attestation:source',
+            'status' => 'privacy:metadata:database:tiny_cursive_attestation:status',
             'kid' => 'privacy:metadata:database:tiny_cursive_attestation:kid',
+            'doctitle' => 'privacy:metadata:database:tiny_cursive_attestation:doctitle',
             'metadata' => 'privacy:metadata:database:tiny_cursive_attestation:metadata',
             'timecreated' => 'privacy:metadata:database:tiny_cursive_attestation:timecreated',
+            'timemodified' => 'privacy:metadata:database:tiny_cursive_attestation:timemodified',
         ], 'privacy:metadata:database:tiny_cursive_attestation');
 
         $collection->add_user_preference(notice::PREFERENCE, 'privacy:metadata:preference:tiny_cursive_noticeversion');
@@ -134,9 +142,11 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
         ], 'privacy:metadata:database:tiny_cursive');
 
         // The verification site named in an uploaded PDF (by default cursivetechnology.com) is asked
-        // to confirm a public attestation; only the attestation id read from the PDF is sent.
+        // to confirm the attestation: public attestations query the attestation id, and secure ones
+        // open the token-gated verification link read from the PDF.
         $collection->add_external_location_link('cursive_verification_site', [
             'attestationid' => 'privacy:metadata:external:attestationid',
+            'verifyurl' => 'privacy:metadata:external:verifyurl',
         ], 'privacy:metadata:database:tiny_cursive_attestation');
 
         return $collection;
@@ -294,11 +304,13 @@ class provider implements core_userlist_provider, meta_provider, plugin_provider
                 'attestationid' => $record->attestationid,
                 'verifyurl' => $record->verifyurl,
                 'sharemode' => $record->sharemode,
+                'source' => $record->source,
                 'status' => \tiny_cursive\local\attestation\manager::status_key($record),
                 'kid' => $record->kid,
                 'doctitle' => $record->doctitle,
                 'metadata' => $record->metadata ? json_decode($record->metadata) : null,
                 'timecreated' => transform::datetime($record->timecreated),
+                'timemodified' => transform::datetime($record->timemodified),
             ];
         }
 

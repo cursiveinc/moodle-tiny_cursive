@@ -200,6 +200,20 @@ final class manager_test extends advanced_testcase {
         $this->assertSame(['verify.example.org', 'example.edu'], manager::trusted_hosts());
         $this->assertFalse(manager::is_trusted_host('cursivetechnology.com'));
         $this->assertTrue(manager::is_trusted_host('a.example.edu'));
+
+        $this->assertTrue(manager::is_trusted_url('https://a.example.edu/v/' . self::FIXTURE_ID));
+        $this->assertFalse(manager::is_trusted_url('http://a.example.edu/v/' . self::FIXTURE_ID));
+        $this->assertFalse(manager::is_trusted_url('https://user:pass@a.example.edu/v/' . self::FIXTURE_ID));
+        $this->assertFalse(manager::is_trusted_url('https://untrusted.example/v/' . self::FIXTURE_ID));
+
+        $base = 'https://a.example.edu/v/' . self::FIXTURE_ID . '?tok=' . str_repeat('ab', 32);
+        $this->assertSame(
+            'https://a.example.edu/v/' . self::FIXTURE_ID . '/?tok=' . str_repeat('ab', 32),
+            manager::resolve_redirect_url($base, '/v/' . self::FIXTURE_ID . '/?tok=' . str_repeat('ab', 32))
+        );
+        $this->assertNull(manager::resolve_redirect_url($base, 'http://a.example.edu/v/' . self::FIXTURE_ID));
+        $this->assertNull(manager::resolve_redirect_url($base, 'https://evil.example/steal'));
+        $this->assertNull(manager::resolve_redirect_url($base, '//evil.example/steal'));
     }
 
     /**
@@ -269,6 +283,10 @@ final class manager_test extends advanced_testcase {
         $this->assertSame('failed', manager::lookup((int) $row->id));
 
         curl::mock_response('not json');
+        $this->assertSame('failed', manager::lookup((int) $row->id));
+
+        // Plaintext HTTP verify URLs are refused as failed without contacting the remote host.
+        $DB->set_field(manager::TABLE, 'verifyurl', 'http://cursivetechnology.com/verify/' . self::FIXTURE_ID, ['id' => $row->id]);
         $this->assertSame('failed', manager::lookup((int) $row->id));
     }
 
@@ -511,10 +529,19 @@ final class manager_test extends advanced_testcase {
         $this->assertSame(0, $history['keys'][1]['sharedaccounts']);
         $this->assertNull($history['pendingnote']);
 
-        // A student looking at their own report is not told about other accounts.
+        // A student looking at their own report or payload is not told about other accounts.
         $own = manager::key_history((int) $this->student->id, 0, false);
         $this->assertSame(0, $own['keys'][0]['sharedaccounts']);
         $this->assertNull($own['keys'][0]['sharednote']);
+
+        $studentpayload = manager::for_payload((int) $this->assign->cmid, (int) $this->student->id, false);
+        $this->assertSame(0, $studentpayload[0]['sharedaccounts']);
+        $this->assertNotSame('shared', $studentpayload[0]['keystatus']);
+
+        $graderpayload = manager::for_payload((int) $this->assign->cmid, (int) $this->student->id, true);
+        $sharedrows = array_values(array_filter($graderpayload, static fn($r) => $r['kid'] === $keya));
+        $this->assertSame('shared', $sharedrows[0]['keystatus']);
+        $this->assertSame(1, $sharedrows[0]['sharedaccounts']);
 
         // An upload whose key is not known yet is counted, not listed.
         $this->record_secure();
@@ -607,7 +634,11 @@ final class manager_test extends advanced_testcase {
         $this->submit(self::FIXTURE);
         $this->assertCount(1, $DB->get_records(manager::TABLE));
 
-        course_delete_module($this->assign->cmid);
+        if (class_exists(\core_courseformat\formatactions::class)) {
+            \core_courseformat\formatactions::cm($this->course->id)->delete((int) $this->assign->cmid);
+        } else {
+            course_delete_module($this->assign->cmid);
+        }
 
         $this->assertCount(0, $DB->get_records(manager::TABLE));
     }

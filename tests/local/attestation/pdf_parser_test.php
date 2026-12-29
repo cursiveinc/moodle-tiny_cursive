@@ -232,6 +232,8 @@ final class pdf_parser_test extends basic_testcase {
         $this->assertSame([], pdf_parser::extract(''));
         $this->assertSame([], pdf_parser::extract('https://cursivetechnology.com/verify/' . self::OTHER_ID));
         $this->assertSame([], pdf_parser::extract($this->pdf($this->link('https://cursivetechnology.com/'))));
+        $httplink = $this->link('http://cursivetechnology.com/verify/' . self::OTHER_ID);
+        $this->assertSame([], pdf_parser::extract($this->pdf($httplink)));
         $notuuid = $this->link('https://cursivetechnology.com/verify/not-a-uuid');
         $this->assertSame([], pdf_parser::extract($this->pdf($notuuid)));
         // A stream that does not inflate is skipped, not fatal.

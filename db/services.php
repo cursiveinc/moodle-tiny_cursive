@@ -284,7 +284,7 @@ $functions = [
         'description' => 'List the Cursive attestations read from files uploaded to an assignment',
         'type' => 'read',
         'ajax' => true,
-        'capabilities' => 'tiny/cursive:view',
+        'capabilities' => '',
     ],
 ];
 

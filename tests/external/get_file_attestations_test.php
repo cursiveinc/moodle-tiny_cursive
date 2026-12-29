@@ -123,14 +123,55 @@ final class get_file_attestations_test extends externallib_advanced_testcase {
     }
 
     /**
-     * A student may list their own attestations but nobody else's.
+     * A student may list their own attestations without learning about other accounts sharing a key.
      */
     public function test_student_sees_only_their_own(): void {
+        $sharedkid = '05af2af2cea72999';
+        foreach ([$this->student->id => 's1', $this->otherstudent->id => 's2'] as $uid => $seed) {
+            $id = $uid === $this->student->id
+                ? '93716a4e-7f41-4a60-91e6-9b2b5c16a6cc'
+                : '649e24c9-9008-4482-9dcc-dc9ecce8cd89';
+            manager::record([
+                'attestationid' => $id,
+                'verifyurl' => 'https://cursivetechnology.com/verify/' . $id,
+                'sharemode' => pdf_parser::MODE_PUBLIC,
+                'host' => 'cursivetechnology.com',
+                'source' => pdf_parser::SOURCE_XMP,
+                'kid' => $sharedkid,
+                'contenthash' => null,
+                'docid' => null,
+            ], (object) [
+                'cmid' => $this->assign->cmid,
+                'courseid' => $this->course->id,
+                'resourceid' => 1,
+                'userid' => $uid,
+                'fileid' => 2,
+                'contenthash' => sha1($seed),
+                'filename' => $seed . '.pdf',
+            ]);
+        }
+
+        // Graders see the shared-key indicator.
+        $this->setUser($this->teacher);
+        $teacherrows = $this->call([$this->student->id]);
+        $sharedteacher = array_values(array_filter($teacherrows, static fn($r) => $r['kid'] === $sharedkid));
+        $this->assertSame('shared', $sharedteacher[0]['keystatus']);
+        $this->assertSame(1, $sharedteacher[0]['sharedaccounts']);
+
+        // Students can call the web service for themselves, but never see other accounts' key usage.
+        $functions = [];
+        include(__DIR__ . '/../../db/services.php');
+        $this->assertSame('', $functions['tiny_cursive_get_file_attestations']['capabilities']);
+
         $this->setUser($this->student);
-        $this->assertCount(1, $this->call([$this->student->id]));
+        $studentrows = $this->call([$this->student->id]);
+        $this->assertCount(2, $studentrows);
+        $sharedstudent = array_values(array_filter($studentrows, static fn($r) => $r['kid'] === $sharedkid));
+        $this->assertNotSame('shared', $sharedstudent[0]['keystatus']);
+        $this->assertSame(0, $sharedstudent[0]['sharedaccounts']);
 
         $this->setUser($this->otherstudent);
-        $this->assertCount(0, $this->call([$this->otherstudent->id]));
+        $this->assertCount(1, $this->call([$this->otherstudent->id]));
 
         $this->expectException(required_capability_exception::class);
         $this->call([$this->student->id]);

@@ -60,8 +60,8 @@ class pdf_parser {
     /** @var string The attestation was read from XMP metadata. */
     public const SOURCE_XMP = 'xmp';
 
-    /** @var string A verification URL: host, route and uuid, with the optional HMAC token of a secure link. */
-    private const URL_PATTERN = '~https?://([a-z0-9.-]+)(?::\d{1,5})?/(verify|v)/'
+    /** @var string A verification URL: HTTPS host, route and uuid, with the optional HMAC token of a secure link. */
+    private const URL_PATTERN = '~https://([a-z0-9.-]+)(?::\d{1,5})?/(verify|v)/'
         . '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\?tok=[0-9a-f]{64})?~i';
 
     /** @var string A bare attestation id as the WordPress plugin mints it. */

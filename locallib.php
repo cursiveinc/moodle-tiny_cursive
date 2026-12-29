@@ -70,6 +70,7 @@ function tiny_cursive_get_user_attempts_data(
               FROM {tiny_cursive_files} uf
               JOIN {user} u ON uf.userid = u.id
               JOIN {course} c ON c.id = uf.courseid AND c.visible = 1
+              JOIN {course_modules} cm ON cm.id = uf.cmid AND cm.course = uf.courseid AND cm.deletioninprogress = 0
          LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
          LEFT JOIN {tiny_cursive_writing_diff} wd ON wd.file_id = uf.id
              WHERE uf.userid <> :userid1";
@@ -326,7 +327,8 @@ function tiny_cursive_get_user_submissions_data($userid, $modulename, $cmid, $co
     }
 
     // Attestations read from the PDFs this user uploaded, shown in the analytics modal.
-    $data['attestations'] = \tiny_cursive\local\attestation\manager::for_payload((int) $cmid, (int) $userid);
+    $canviewall = has_capability('tiny/cursive:view', context_module::instance((int) $cmid));
+    $data['attestations'] = \tiny_cursive\local\attestation\manager::for_payload((int) $cmid, (int) $userid, $canviewall);
     $data['hasattestations'] = !empty($data['attestations']);
     $data = \tiny_cursive\local\attestation\manager::apply_to_payload($data);
 

@@ -150,7 +150,25 @@ final class attestation_provider_test extends provider_testcase {
         $this->assertCount(1, $exported->attestations);
         $this->assertSame('0f1e2d3c-4b5a-4968-8776-655443322110', $exported->attestations[0]->attestationid);
         $this->assertSame('pending', $exported->attestations[0]->status);
+        $this->assertSame(pdf_parser::SOURCE_LINK, $exported->attestations[0]->source);
+        $this->assertNotEmpty($exported->attestations[0]->timemodified);
         $this->assertEmpty((array) writer::with_context($context2)->get_data($path));
+    }
+
+    /**
+     * Every metadata field and summary string declared by the provider exists in tiny_cursive.
+     */
+    public function test_metadata_strings_exist(): void {
+        $collection = new \core_privacy\local\metadata\collection('tiny_cursive');
+        provider::get_metadata($collection);
+        $strings = get_string_manager();
+
+        foreach ($collection->get_collection() as $item) {
+            $this->assertTrue($strings->string_exists($item->get_summary(), 'tiny_cursive'), $item->get_summary());
+            foreach ($item->get_privacy_fields() ?? [] as $fieldstr) {
+                $this->assertTrue($strings->string_exists($fieldstr, 'tiny_cursive'), $fieldstr);
+            }
+        }
     }
 
     /**
