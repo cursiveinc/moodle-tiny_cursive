@@ -24,6 +24,7 @@ use context_user;
 use moodle_exception;
 use required_capability_exception;
 use stdClass;
+use tiny_cursive\local\attestation\manager;
 
 /**
  * Shared authorization, course/module context resolution, and group/capability
@@ -367,6 +368,7 @@ class report_access {
                   FROM {tiny_cursive_files} uf
                   JOIN {user} u ON uf.userid = u.id
                   JOIN {course} c ON c.id = uf.courseid AND c.visible = 1
+                  JOIN {course_modules} cm ON cm.id = uf.cmid AND cm.course = uf.courseid AND cm.deletioninprogress = 0
              LEFT JOIN {tiny_cursive_user_writing} uw ON uw.file_id = uf.id
              LEFT JOIN {tiny_cursive_writing_diff} wd ON wd.file_id = uf.id
                  WHERE uf.userid <> :userid1";
@@ -430,6 +432,26 @@ class report_access {
         }
 
         return ['count' => $totalcount, 'data' => $records];
+    }
+
+    /**
+     * PDF uploads for the course report, limited to the rows the current user may see.
+     *
+     * Applies the same module capability and separate-groups rules as get_attempts_data().
+     *
+     * @param int $courseid Course ID.
+     * @param int $moduleid Optional course module ID (0 for every activity).
+     * @param int $userid Optional student ID (0 for every student).
+     * @return stdClass[] As returned by manager::uploads_for_report().
+     */
+    public static function get_report_uploads(int $courseid, int $moduleid = 0, int $userid = 0): array {
+        $cache = [];
+        return array_filter(
+            manager::uploads_for_report($courseid, $moduleid, $userid),
+            static function (stdClass $upload) use (&$cache): bool {
+                return self::can_view_attempt_record($upload->courseid, $upload->cmid, $upload->userid, $cache);
+            }
+        );
     }
 
     /**

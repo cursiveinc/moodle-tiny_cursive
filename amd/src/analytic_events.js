@@ -113,6 +113,12 @@ export default class AnalyticEvents {
 
     createModal(userid, context, questionid = '', replayInstances = null, authIcon) {
         const self = this;
+        const noDiffReplay = Boolean(
+            context.nodiffreplay ||
+            (context.tabledata &&
+                (context.tabledata.attestationsource || (!context.tabledata.file_id && context.tabledata.hasattestations)))
+        );
+        context.nodiffreplay = noDiffReplay;
         $('#analytics' + userid + questionid).on('click', function(e) {
             e.preventDefault();
 
@@ -127,7 +133,7 @@ export default class AnalyticEvents {
                 $('#content' + userid + ' .tiny_cursive_table  tbody tr:first-child td:nth-child(2)').html(authIcon);
                 modal.show();
 
-                if (isReplayButton) {
+                if (isReplayButton && !noDiffReplay) {
                     setTimeout(() => {
                         const replayTab = $('#rep' + userid + questionid);
                         if (replayTab.length) {
@@ -169,7 +175,9 @@ export default class AnalyticEvents {
     analytics(userid, templates, context, questionid = '', replayInstances = null, authIcon) {
         const self = this;
         $('body').on('click', '#analytic' + userid + questionid, function(e) {
-            $('#rep' + userid + questionid).prop('disabled', false);
+            if (!context.nodiffreplay) {
+                $('#rep' + userid + questionid).prop('disabled', false);
+            }
             $('#quality' + userid + questionid).prop('disabled', false);
             $('#content' + userid).attr('data-label', 'analytics');
             $('#player_' + userid + questionid).css({'display': 'none'});
@@ -208,7 +216,13 @@ export default class AnalyticEvents {
             return true;
         }).catch(error => window.console.log(error));
         $('body').on('click', '#diff' + userid + questionid, function(e) {
-            $('#rep' + userid + questionid).prop('disabled', false);
+            if ($(this).prop('disabled')) {
+                e.preventDefault();
+                return;
+            }
+            if (!$('#rep' + userid + questionid).attr('aria-disabled')) {
+                $('#rep' + userid + questionid).prop('disabled', false);
+            }
             $('#quality' + userid + questionid).prop('disabled', false);
             $('#content' + userid).attr('data-label', 'diff');
             $('#player_' + userid + questionid).css({
@@ -225,9 +239,10 @@ export default class AnalyticEvents {
             }
             const tab = this;
             if (!fileid) {
+                // No keystroke capture (for example a PDF-only upload): there is nothing to diff.
                 $('#content' + userid).html(nodata);
                 announceNear(tab, self.nopayloadText);
-                throw new Error('Missing file id or Difference Content not received yet');
+                return;
             }
             getContent([{
                 methodname: 'tiny_cursive_get_writing_differences',

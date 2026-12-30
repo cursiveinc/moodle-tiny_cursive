@@ -45,8 +45,9 @@ export default class MyModal extends Modal {
 
         const root = this.getRoot();
 
-        // Hide the default modal header; the plugin renders its own.
+        // Hide the default modal header and empty footer; the plugin renders its own.
         root.find('.modal-header').remove();
+        root.find('.modal-footer').remove();
 
         // Core's aria-labelledby pointed at the removed header, so name the dialog from the plugin heading.
         const title = root.find('.tiny_cursive-analytics-title').first();
@@ -55,14 +56,14 @@ export default class MyModal extends Modal {
         }
 
         root.find('.modal-content').css({
-            'border-radius': '30px'
+            'border-radius': '30px',
+            'overflow': 'hidden'
         }).addClass('shadow-none border-none');
-        // Remove padding from the modal content.
+        // Remove padding from the modal content; scrolling belongs inside .tiny_cursive only.
         root.find('.modal-body').css({
             'padding': '0',
             'border-radius': '30px',
-            'overflow': 'auto',
-            'scrollbar-width': 'none'
+            'overflow': 'hidden'
         });
         root.find('.modal-dialog').css({
             'max-width': '800px',
@@ -70,6 +71,12 @@ export default class MyModal extends Modal {
         });
 
         this.initTabs(root[0]);
+
+        // Keep initial focus on the active top tab so the browser never scrolls down to a PDF link.
+        const activeTab = root.find('[role="tab"].active').first();
+        if (activeTab.length) {
+            activeTab.trigger('focus');
+        }
 
         // Ensure modal closes on 'analytic-close' button click.
         root.find('#analytic-close').on('click', () => {

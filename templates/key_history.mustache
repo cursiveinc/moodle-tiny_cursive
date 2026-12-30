@@ -1,0 +1,83 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template tiny_cursive/key_history
+
+    The signing keys behind a student's Cursive PDF uploads, one row per key, so a grader can see
+    at a glance when keys arrived and whether they stayed consistent over time. Rendered inside the
+    keyhistory context of the writing report.
+
+    Context variables required for this template:
+    * haskeys - whether any upload has a confirmed key
+    * summary - "N signing keys across M uploads"
+    * multiple - more than one key
+    * pendingnote - uploads without a key yet, or null
+    * keys - array of {kid, firstseen, lastseen, uploads, activities, sharednote}
+
+    Example context (json):
+    {
+        "haskeys": true,
+        "summary": "1 signing key across 3 uploads",
+        "multiple": false,
+        "pendingnote": null,
+        "keys": [
+            {"kid": "05af2af2cea72999", "firstseen": "12 September 2026", "lastseen": "11 November 2026", "uploads": 3, "activities": 2, "sharednote": null}
+        ]
+    }
+}}
+<div class="card cursive-card-custom mb-3 tiny_cursive-key-history" data-region="tiny_cursive-key-history">
+    <div class="card-body">
+        <h2 class="h4 fw-bold text-dark mb-1">{{#str}}key_history_heading, tiny_cursive{{/str}}</h2>
+        <p class="text-muted mb-2">{{#str}}key_history_desc, tiny_cursive{{/str}}</p>
+        {{#haskeys}}
+        <p class="mb-2"><strong>{{summary}}</strong>{{#pendingnote}} &middot; {{pendingnote}}{{/pendingnote}}</p>
+        {{#multiple}}
+        <p class="tiny_cursive-key-history-note mb-2">{{#str}}key_history_multiple, tiny_cursive{{/str}}</p>
+        {{/multiple}}
+        <div class="table-responsive">
+            <table class="table table-sm mb-0">
+                <caption class="sr-only visually-hidden">{{#str}}key_history_heading, tiny_cursive{{/str}}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{#str}}key_history_key, tiny_cursive{{/str}}</th>
+                        <th scope="col">{{#str}}key_history_firstseen, tiny_cursive{{/str}}</th>
+                        <th scope="col">{{#str}}key_history_lastseen, tiny_cursive{{/str}}</th>
+                        <th scope="col">{{#str}}key_history_uploads, tiny_cursive{{/str}}</th>
+                        <th scope="col">{{#str}}key_history_activities, tiny_cursive{{/str}}</th>
+                        <th scope="col">{{#str}}key_history_notes, tiny_cursive{{/str}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#keys}}
+                    <tr>
+                        <td><code>{{kid}}</code></td>
+                        <td>{{firstseen}}</td>
+                        <td>{{lastseen}}</td>
+                        <td>{{uploads}}</td>
+                        <td>{{activities}}</td>
+                        <td>{{sharednote}}{{^sharednote}}&mdash;{{/sharednote}}</td>
+                    </tr>
+                    {{/keys}}
+                </tbody>
+            </table>
+        </div>
+        {{/haskeys}}
+        {{^haskeys}}
+        <p class="text-muted mb-0">{{#str}}key_history_none, tiny_cursive{{/str}}{{#pendingnote}} {{pendingnote}}{{/pendingnote}}</p>
+        {{/haskeys}}
+    </div>
+</div>

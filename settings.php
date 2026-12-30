@@ -136,6 +136,23 @@ if ($ADMIN->fulltree) {
             1
         )
     );
+    $settings->add(
+        new admin_setting_configcheckbox(
+            'tiny_cursive/attestation_scan',
+            get_string('attestation_scan', 'tiny_cursive'),
+            get_string('attestation_scan_desc', 'tiny_cursive'),
+            1
+        )
+    );
+    $settings->add(
+        new admin_setting_configtextarea(
+            'tiny_cursive/attestation_hosts',
+            get_string('attestation_hosts', 'tiny_cursive'),
+            get_string('attestation_hosts_desc', 'tiny_cursive'),
+            \tiny_cursive\local\attestation\manager::DEFAULT_HOSTS,
+            PARAM_TEXT
+        )
+    );
 
     $settings->add(
         new admin_setting_configtext(

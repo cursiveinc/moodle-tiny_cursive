@@ -104,6 +104,42 @@ class behat_tiny_cursive extends behat_base {
     }
 
     /**
+     * Create attestation rows as if Cursive PDFs had been uploaded and confirmed already.
+     *
+     * @Given the following Cursive PDF attestations exist:
+     * @param TableNode $table Columns: user (username), module (e.g. assign), activity (its name);
+     *     optionally kid, status (verified, pending, secure, notfound, failed or invalid), sharemode,
+     *     filename, effort_percent, active_typing_seconds, wpm, total_words, typed_verified_pct.
+     */
+    public function the_following_cursive_pdf_attestations_exist(TableNode $table): void {
+        global $DB;
+
+        $generator = testing_util::get_data_generator()->get_plugin_generator('tiny_cursive');
+        $statuses = array_flip(\tiny_cursive\local\attestation\manager::STATUS_KEYS);
+        foreach ($table->getHash() as $row) {
+            $cm = $this->get_cm_by_activity_name($row['module'], $row['activity']);
+            $record = [
+                'userid' => $DB->get_field('user', 'id', ['username' => $row['user']], MUST_EXIST),
+                'cmid' => $cm->id,
+            ];
+            if (!empty($row['status'])) {
+                if (!isset($statuses[$row['status']])) {
+                    throw new Exception("Unknown attestation status '{$row['status']}'.");
+                }
+                $record['status'] = $statuses[$row['status']];
+            }
+            $keys = ['kid', 'sharemode', 'filename', 'effort_percent', 'active_typing_seconds', 'wpm', 'total_words',
+                'typed_verified_pct'];
+            foreach ($keys as $key) {
+                if (isset($row[$key]) && $row[$key] !== '') {
+                    $record[$key] = $row[$key];
+                }
+            }
+            $generator->create_attestation($record);
+        }
+    }
+
+    /**
      * Render the PDF export template into the page so its markup can be inspected.
      *
      * The export page hands the rendered HTML straight to html2pdf and never shows it, so the

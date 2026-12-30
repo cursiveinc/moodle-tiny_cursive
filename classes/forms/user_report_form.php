@@ -98,7 +98,20 @@ class user_report_form extends moodleform {
             $mform->setDefault('orderby', $orderby);
         }
 
-        $this->add_action_buttons(false, get_string('submit'));
+        $reseturl = new \moodle_url('/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php', [
+            'courseid' => $courseid,
+        ]);
+        $buttonarray = [
+            $mform->createElement('submit', 'submitbutton', get_string('submit')),
+            $mform->createElement(
+                'static',
+                'resetbutton',
+                '',
+                \html_writer::link($reseturl, get_string('reset'), ['class' => 'btn btn-secondary'])
+            ),
+        ];
+        $mform->addGroup($buttonarray, 'buttonar', '', [' '], false);
+        $mform->closeHeaderBefore('buttonar');
     }
 
     /**

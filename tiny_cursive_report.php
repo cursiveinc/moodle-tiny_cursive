@@ -47,6 +47,12 @@ $orderby  = optional_param('orderby', 'id', PARAM_ALPHA);
 $page     = optional_param('page', 0, PARAM_INT);
 $xaxis    = optional_param('xaxis', 'time', PARAM_ALPHA);
 $yaxis    = optional_param('yaxis', 'effort', PARAM_ALPHA);
+$source   = optional_param('source', 'all', PARAM_ALPHA);
+
+$allowedsources = ['all', 'capture', 'pdf'];
+if (!in_array($source, $allowedsources, true)) {
+    $source = 'all';
+}
 
 $allowedaxes = ['time', 'effort', 'words'];
 
@@ -62,7 +68,11 @@ if (!in_array($yaxis, $allowedaxes) || $yaxis === $xaxis) {
     }
 }
 
-$limit   = 5;
+$limit = optional_param('perpage', 10, PARAM_INT);
+$allowedperpage = [10, 20, 50];
+if (!in_array($limit, $allowedperpage, true)) {
+    $limit = 10;
+}
 
 $access = report_access::resolve_course_context($courseid, $moduleid);
 $PAGE->set_context(context_system::instance());
@@ -87,6 +97,8 @@ if ($formdata = $mform->get_data()) {
             'orderby'  => $orderby,
             'xaxis'    => $xaxis,
             'yaxis'    => $yaxis,
+            'source'   => $source,
+            'perpage'  => $limit,
         ]));
     }
     if ($newmoduleid !== $moduleid) {
@@ -103,6 +115,8 @@ $params = [
     'moduleid'            => $moduleid,
     'userid'              => $userid,
     'orderby'             => $orderby,
+    'source'              => $source,
+    'perpage'             => $limit,
     'submitbutton'        => 'Submit',
 ];
 $url = new moodle_url('/lib/editor/tiny/plugins/cursive/tiny_cursive_report.php', $params);
@@ -186,10 +200,15 @@ echo html_writer::start_div('cursive-card-body p-0');
 /** @var tiny_cursive_renderer $renderer */
 $renderer = $PAGE->get_renderer('tiny_cursive');
 
-$users = report_access::get_attempts_data($userid, [$courseid], $moduleid, $orderby, $page, $limit);
-echo $renderer->timer_report($users, $courseid, $page, $limit, $url);
+// The PDF-only view still needs the capture count for its filter labels, so it asks for one row.
+$attemptspage  = $source === 'pdf' ? 0 : $page;
+$attemptslimit = $source === 'pdf' ? 1 : $limit;
+
+$users   = report_access::get_attempts_data($userid, [$courseid], $moduleid, $orderby, $attemptspage, $attemptslimit);
+$uploads = report_access::get_report_uploads($courseid, $moduleid, $userid);
+echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads, $source);
 $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $userid);
-$chart->render($xaxis, $yaxis);
+$chart->render($xaxis, $yaxis, $source);
 
 echo html_writer::end_div(); // End .cursive-card-body.
 echo html_writer::end_div(); // End .cursive-card.

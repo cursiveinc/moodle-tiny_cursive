@@ -407,5 +407,48 @@ final class report_access_test extends advanced_testcase {
         $csvrows = report_access::get_csv_export_rows((int) $course->id, 0);
         $this->assertCount(1, $csvrows);
         $this->assertEquals(fullname($student1), $csvrows[0][0]);
+
+        // PDF uploads and the chart follow the same rule as keystroke attempts.
+        $this->create_upload((int) $student1->id, (int) $assign->cmid, (int) $course->id);
+        $this->create_upload((int) $student2->id, (int) $assign->cmid, (int) $course->id);
+        $uploads = report_access::get_report_uploads((int) $course->id);
+        $this->assertSame([$student1->id . '-' . $assign->cmid], array_keys($uploads));
+
+        $chart = new \tiny_cursive\local\page\visualization((int) $course->id, '', 0, 0);
+        $method = new \ReflectionMethod($chart, 'get_course_analytics');
+        $method->setAccessible(true);
+        $buckets = $method->invoke($chart, (int) $course->id, 0, 'pdf');
+        $this->assertCount(1, $buckets);
+        $this->assertCount(1, $buckets[0]->data);
+        $this->assertSame(fullname($student1), $buckets[0]->data[0]->label);
+    }
+
+    /**
+     * Record a confirmed PDF attestation with metrics.
+     *
+     * @param int $userid
+     * @param int $cmid
+     * @param int $courseid
+     */
+    private function create_upload(int $userid, int $cmid, int $courseid): void {
+        global $DB;
+        $DB->insert_record('tiny_cursive_attestation', (object) [
+            'userid' => $userid,
+            'courseid' => $courseid,
+            'cmid' => $cmid,
+            'contenthash' => sha1("upload{$userid}"),
+            'filename' => "essay{$userid}.pdf",
+            'attestationid' => \core\uuid::generate(),
+            'verifyurl' => 'https://cursivetechnology.com/verify/example',
+            'status' => \tiny_cursive\local\attestation\manager::STATUS_VERIFIED,
+            'metadata' => json_encode([
+                'active_typing_seconds' => 600,
+                'total_words' => 300,
+                'wpm' => 30,
+                'effort_percent' => 90,
+            ]),
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
     }
 }
