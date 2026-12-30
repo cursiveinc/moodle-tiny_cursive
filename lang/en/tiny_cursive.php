@@ -205,6 +205,7 @@ $string['json_title'] = "Enable payload download";
 $string['key_count'] = 'Key count';
 $string['key_history_activities'] = 'Activities';
 $string['key_history_desc'] = 'Each Cursive Authorship Review PDF this student uploaded is signed by a key tied to the computer login the extension runs under. One key over time is the expected pattern; a change can mean a new device or a different writer, and students who share one computer login share a key. Treat any note here as a prompt to look closer, not as evidence on its own.';
+$string['key_history_desc_own'] = 'Each Cursive Authorship Review PDF you uploaded is signed by a key tied to the computer login the extension runs under. Using another device or login adds another key.';
 $string['key_history_firstseen'] = 'First seen';
 $string['key_history_heading'] = 'Signing keys from PDF uploads';
 $string['key_history_key'] = 'Key';

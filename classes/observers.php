@@ -244,6 +244,21 @@ class observers {
     }
 
     /**
+     * A submission was removed: the attestations read from its files go with it.
+     *
+     * Rows are matched on the submission rather than a user, so group submissions are covered.
+     *
+     * @param \core\event\base $event \mod_assign\event\submission_removed
+     * @return void
+     */
+    public static function submission_removed(\core\event\base $event): void {
+        \tiny_cursive\local\attestation\manager::delete_for_submission(
+            (int) $event->contextinstanceid,
+            (int) $event->objectid
+        );
+    }
+
+    /**
      * An activity was deleted: remove the attestations read from files submitted to it.
      *
      * @param \core\event\course_module_deleted $event

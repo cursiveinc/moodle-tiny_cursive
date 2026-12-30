@@ -51,10 +51,14 @@ window.video_playback = function(mid, filepath, questionid = "") {
 };
 
 export const assignView = (scoreSetting, hasApiKey, userid) => {
-    // The "Online text" row is found by the plugin's own translated name, never the English words.
-    getString('pluginname', 'assignsubmission_onlinetext').then((label) => {
+    // The row is found by the label mod_assign gives it (assign_submission_onlinetext::get_name()), in the
+    // user's language. File-only assignments have no such row, so nothing is added to them.
+    getString('onlinetext', 'assignsubmission_onlinetext').then((label) => {
         const target = Array.from(document.querySelectorAll('.generaltable th'))
-            .find(th => th.textContent.trim().includes(label));
+            .find(th => th.textContent.trim() === label.trim());
+        if (!target) {
+            return null;
+        }
         let cmid = M.cfg.contextInstanceId;
         let args = {id: userid, modulename: 'assign', cmid: cmid};
         let studentData = getStudentData('tiny_cursive_user_list_submission_stats', args);

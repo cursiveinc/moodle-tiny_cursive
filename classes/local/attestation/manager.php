@@ -192,7 +192,8 @@ class manager {
      * Scan the files of a submission and record the attestations they carry.
      *
      * Files that are no longer part of the submission take their attestations with them, so
-     * replacing a PDF never leaves a stale link behind.
+     * replacing a PDF never leaves a stale link behind. That holds while scanning is switched
+     * off too: nothing new is read then, but stale rows still go.
      *
      * @param int $cmid Course module id.
      * @param int $courseid Course id.
@@ -205,10 +206,7 @@ class manager {
         global $CFG;
         require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/lib.php');
 
-        if (!self::is_enabled() || !tiny_cursive_status($courseid)) {
-            return [];
-        }
-
+        $scan = self::is_enabled() && tiny_cursive_status($courseid);
         $fs = get_file_storage();
         $present = [];
         $recorded = [];
@@ -218,7 +216,7 @@ class manager {
                 continue;
             }
             $present[] = $file->get_contenthash();
-            if (!self::looks_like_pdf($file) || $file->get_filesize() > pdf_parser::MAX_PDF_BYTES) {
+            if (!$scan || !self::looks_like_pdf($file) || $file->get_filesize() > pdf_parser::MAX_PDF_BYTES) {
                 continue;
             }
             foreach (pdf_parser::extract($file->get_content()) as $item) {
@@ -460,7 +458,8 @@ class manager {
      * @param int $userid
      * @param int|int[] $courseids One course or several; 0 or an empty array for every course.
      * @param bool $showshared Whether to look across other accounts (graders only).
-     * @return array Template context: keys, haskeys, distinctkeys, uploads, pending, multiple, summary, pendingnote.
+     * @return array Template context: keys, haskeys, distinctkeys, uploads, pending, multiple, summary, pendingnote,
+     *         and lastupload (timestamp of the newest upload, 0 when there is none).
      */
     public static function key_history(int $userid, int|array $courseids = 0, bool $showshared = true): array {
         global $DB;
@@ -481,6 +480,7 @@ class manager {
               ORDER BY firstseen ASC, kid ASC";
         $keys = $DB->get_records_sql($sql, $params);
         $pending = $DB->count_records_select(self::TABLE, "{$where} AND kid IS NULL", $params);
+        $lastupload = (int) $DB->get_field_select(self::TABLE, 'MAX(timecreated)', $where, $params);
 
         $shared = [];
         if ($keys && $showshared) {
@@ -515,6 +515,7 @@ class manager {
             'distinctkeys' => count($rows),
             'uploads' => $uploads,
             'pending' => $pending,
+            'lastupload' => $lastupload,
             'multiple' => count($rows) > 1,
             'summary' => get_string('key_history_summary', 'tiny_cursive', (object) [
                 'keys' => count($rows),
@@ -994,6 +995,17 @@ class manager {
     public static function delete_for_cm(int $cmid): void {
         global $DB;
         $DB->delete_records(self::TABLE, ['cmid' => $cmid]);
+    }
+
+    /**
+     * Remove every row of one submission (submission removed).
+     *
+     * @param int $cmid
+     * @param int $submissionid
+     */
+    public static function delete_for_submission(int $cmid, int $submissionid): void {
+        global $DB;
+        $DB->delete_records(self::TABLE, ['cmid' => $cmid, 'resourceid' => $submissionid, 'modulename' => self::MODULE]);
     }
 
     /**

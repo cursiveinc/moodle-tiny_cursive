@@ -1907,6 +1907,11 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     gap: .5rem;
 }
 
+/* Room for the indicator: in narrow editors the last menus wrap to a second row instead of sitting under it. */
+.tox .tiny_cursive_has_state > .tox-menubar {
+    padding-inline-end: 9rem;
+}
+
 .tox .tiny_cursive_StateButtonWrap {
     background: none;
     border: 0;
@@ -2264,7 +2269,8 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     margin-bottom: 24px;
 }
 
-@media (max-width: 991px) {
+/* Below this width the chart column is too narrow for the title, legend and plot to share. */
+@media (max-width: 1399px) {
     .cursive-report-v2 .cursive-top-grid {
         grid-template-columns: 1fr;
     }

@@ -422,6 +422,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             $keycourses = \tiny_cursive\local\report_access::get_viewable_course_ids_for_user((int) $userid);
         }
         $keyhistory = \tiny_cursive\local\attestation\manager::key_history((int) $userid, $keycourses, $isgrader);
+        $keyhistory['own'] = !$isgrader;
 
         $totalcount = $users['count'];
         $data       = $users['data'];
@@ -510,6 +511,9 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             );
             $userdata[] = $row;
         }
+
+        // PDF uploads count as activity as well.
+        $lastupdate = max($lastupdate, $keyhistory['lastupload']);
 
         // The heading names the user the report is about, whether or not this page has rows.
         $profile = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);

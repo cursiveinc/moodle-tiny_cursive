@@ -22,6 +22,7 @@
     keyhistory context of the writing report.
 
     Context variables required for this template:
+    * own - the student is looking at their own keys, so guidance for graders is left out
     * haskeys - whether any upload has a confirmed key
     * summary - "N signing keys across M uploads"
     * multiple - more than one key
@@ -30,6 +31,7 @@
 
     Example context (json):
     {
+        "own": false,
         "haskeys": true,
         "summary": "1 signing key across 3 uploads",
         "multiple": false,
@@ -42,12 +44,12 @@
 <div class="card cursive-card-custom mb-3 tiny_cursive-key-history" data-region="tiny_cursive-key-history">
     <div class="card-body">
         <h2 class="h4 fw-bold text-dark mb-1">{{#str}}key_history_heading, tiny_cursive{{/str}}</h2>
-        <p class="text-muted mb-2">{{#str}}key_history_desc, tiny_cursive{{/str}}</p>
+        <p class="text-muted mb-2">{{#own}}{{#str}}key_history_desc_own, tiny_cursive{{/str}}{{/own}}{{^own}}{{#str}}key_history_desc, tiny_cursive{{/str}}{{/own}}</p>
         {{#haskeys}}
         <p class="mb-2"><strong>{{summary}}</strong>{{#pendingnote}} &middot; {{pendingnote}}{{/pendingnote}}</p>
-        {{#multiple}}
+        {{^own}}{{#multiple}}
         <p class="tiny_cursive-key-history-note mb-2">{{#str}}key_history_multiple, tiny_cursive{{/str}}</p>
-        {{/multiple}}
+        {{/multiple}}{{/own}}
         <div class="table-responsive">
             <table class="table table-sm mb-0">
                 <caption class="sr-only visually-hidden">{{#str}}key_history_heading, tiny_cursive{{/str}}</caption>

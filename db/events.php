@@ -67,6 +67,13 @@ $observers = [
         'priority' => 9999,
     ],
     [
+        // A submission was removed: its attestation rows go with it.
+        'eventname' => '\mod_assign\event\submission_removed',
+        'callback' => '\tiny_cursive\observers::submission_removed',
+        'internal' => true,
+        'priority' => 9999,
+    ],
+    [
         // An activity was deleted: its attestation rows go with it.
         'eventname' => '\core\event\course_module_deleted',
         'callback' => '\tiny_cursive\observers::course_module_deleted',

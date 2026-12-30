@@ -34,6 +34,7 @@ use tiny_cursive\task\lookup_attestation;
  * @covers     \tiny_cursive\local\attestation\manager
  * @covers     \tiny_cursive\task\lookup_attestation
  * @covers     \tiny_cursive\observers::file_submission_uploaded
+ * @covers     \tiny_cursive\observers::submission_removed
  */
 final class manager_test extends advanced_testcase {
     /** @var string Fixture path relative to dirroot, as the assign generator expects. */
@@ -654,5 +655,45 @@ final class manager_test extends advanced_testcase {
     private function fixture_path(): string {
         global $CFG;
         return $CFG->dirroot . '/' . self::FIXTURE;
+    }
+
+    /**
+     * "Remove submission" takes the attestations with it, and leaves other students' rows alone.
+     */
+    public function test_removing_the_submission_removes_attestations(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+
+        $this->submit(self::FIXTURE);
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $this->record_with_key((int) $other->id, '11111111-2222-4333-8444-555555555555', 'aaaabbbbccccdddd', 'other');
+        $this->assertSame(1, $DB->count_records(manager::TABLE, ['userid' => $this->student->id]));
+
+        $this->setAdminUser();
+        $cm = get_coursemodule_from_id('assign', $this->assign->cmid, 0, false, MUST_EXIST);
+        $assign = new \assign(\context_module::instance($cm->id), $cm, $this->course);
+        $this->assertTrue($assign->remove_submission($this->student->id));
+
+        $this->assertSame(0, $DB->count_records(manager::TABLE, ['userid' => $this->student->id]));
+        $this->assertSame(1, $DB->count_records(manager::TABLE, ['userid' => $other->id]));
+    }
+
+    /**
+     * With scanning off nothing new is read, but replacing the PDF still drops its attestation.
+     */
+    public function test_replacing_the_file_prunes_while_scanning_is_off(): void {
+        global $DB;
+
+        $this->submit(self::FIXTURE);
+        set_config('attestation_scan', 0, 'tiny_cursive');
+
+        $this->submit(self::FIXTURE);
+        $this->assertSame(1, $DB->count_records(manager::TABLE), 'The file is still there, so its row stays.');
+
+        $this->submit(self::OTHER_FILE);
+        $this->assertSame(0, $DB->count_records(manager::TABLE));
+
+        $this->submit(self::FIXTURE);
+        $this->assertSame(0, $DB->count_records(manager::TABLE), 'Nothing is read while scanning is off.');
     }
 }

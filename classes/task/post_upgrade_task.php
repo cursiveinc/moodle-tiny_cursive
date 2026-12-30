@@ -32,6 +32,19 @@ use tiny_cursive\helper;
  */
 class post_upgrade_task extends adhoc_task {
     /**
+     * Queue the install notification, except on PHPUnit and Behat sites.
+     *
+     * Test sites have no API URL, so they would report themselves to the production API. Under
+     * PHPUnit the failed call also leaks its adhoc task lock and aborts phpunit_util::install_site().
+     */
+    public static function queue(): void {
+        if (PHPUNIT_TEST || defined('BEHAT_UTIL') || defined('BEHAT_SITE_RUNNING')) {
+            return;
+        }
+        \core\task\manager::queue_adhoc_task(new self(), true);
+    }
+
+    /**
      * Get the name of the task.
      *
      * @return string The localized name of the post upgrade task

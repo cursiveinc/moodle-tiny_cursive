@@ -194,7 +194,7 @@ final class get_file_attestations_test extends externallib_advanced_testcase {
 
         $DB->set_field('course', 'groupmode', SEPARATEGROUPS, ['id' => $this->course->id]);
         $DB->set_field('course', 'groupmodeforce', 1, ['id' => $this->course->id]);
-        rebuild_course_cache($this->course->id, true);
+        rebuild_course_cache((int) $this->course->id, true);
 
         $tutor = $this->getDataGenerator()->create_and_enrol($this->course, 'teacher');
         $role = $DB->get_record('role', ['shortname' => 'teacher'], '*', MUST_EXIST);
