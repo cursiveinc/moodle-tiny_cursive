@@ -233,7 +233,8 @@ function tiny_cursive_coursemodule_edit_post_actions($formdata, $course) {
     }
 
     // Constants::NAMES is cursive supported plugin list defined in tiny_cursive\constant class.
-    if (in_array($formdata->modulename, constants::NAMES)) {
+    // Activities created without the settings form (generators, web services) carry no Cursive value: keep what is stored.
+    if (in_array($formdata->modulename, constants::NAMES) && isset($formdata->cursive)) {
         $state    = $formdata->cursive;
         $courseid = $course->id;
         $instance = $formdata->coursemodule;

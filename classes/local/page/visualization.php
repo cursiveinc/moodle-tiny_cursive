@@ -27,6 +27,7 @@ namespace tiny_cursive\local\page;
 use html_writer;
 use stdClass;
 use tiny_cursive\constants;
+use tiny_cursive\local\report_access;
 
 /**
  * Visualization class for handling course analytics and data visualization.
@@ -78,10 +79,11 @@ class visualization {
     /**
      * Renders the visualization by emitting the data store div and queuing the AMD call.
      *
-     * @param string $xaxis Axis key for X ('time'|'effort'|'words'). Defaults to 'time'.
-     * @param string $yaxis Axis key for Y ('time'|'effort'|'words'). Defaults to 'effort'.
+     * @param string $xaxis  Axis key for X ('time'|'effort'|'words'). Defaults to 'time'.
+     * @param string $yaxis  Axis key for Y ('time'|'effort'|'words'). Defaults to 'effort'.
+     * @param string $source Source filter ('all'|'capture'|'pdf'). Defaults to 'all'.
      */
-    public function render(string $xaxis = 'time', string $yaxis = 'effort'): void {
+    public function render(string $xaxis = 'time', string $yaxis = 'effort', string $source = 'all'): void {
         $context = !empty($this->cmid)
             ? \context_module::instance($this->cmid)
             : \context_course::instance($this->courseid);
@@ -92,8 +94,12 @@ class visualization {
             require_capability('tiny/cursive:writingreport', $context);
         }
 
+        if (!in_array($source, ['all', 'capture', 'pdf'], true)) {
+            $source = 'all';
+        }
+
         $this->page_setup(
-            $this->get_course_analytics($this->courseid, $this->cmid),
+            $this->get_course_analytics($this->courseid, $this->cmid, $source),
             constants::has_api_key(),
             $xaxis,
             $yaxis
@@ -137,51 +143,29 @@ class visualization {
     /**
      * Fetches and groups writing analytics records for the given course and module.
      *
-     * Each point object carries all raw metric fields (effort, time, words, wpm)
-     * so the client-side AMD module can remap x/y without a round-trip.
+     * Combines keystroke captures (tiny_cursive_files) and verified PDF attestations
+     * (tiny_cursive_attestation) according to the active source filter. Each point object
+     * carries all raw metric fields (effort, time, words, wpm) so the client-side AMD
+     * module can remap x/y without a round-trip.
      *
-     * @param  int        $course Course ID.
-     * @param  int        $cmid   Course-module ID.
-     * @return array|void Grouped dataset array, or an array with a 'state' key on error conditions.
+     * @param  int    $course Course ID.
+     * @param  int    $cmid   Course-module ID (0 for all activities in the course).
+     * @param  string $source Source filter ('all'|'capture'|'pdf').
+     * @return array          Grouped dataset array, or an array with a 'state' key on empty results.
      */
-    private function get_course_analytics(int $course, int $cmid) {
+    private function get_course_analytics(int $course, int $cmid, string $source = 'all'): array {
         global $DB;
 
-        $sql = 'SELECT f.id AS fileid,
-                       CONCAT(u.firstname, \' \', u.lastname) AS username,
-                       f.userid, w.*, d.meta AS effort
-                  FROM {tiny_cursive_files} f
-             LEFT JOIN {tiny_cursive_user_writing} w ON f.id = w.file_id
-             LEFT JOIN {tiny_cursive_writing_diff} d ON f.id = d.file_id
-             LEFT JOIN {user} u ON f.userid = u.id
-                 WHERE f.courseid = :courseid
-                   AND f.cmid     = :cmid';
+        $this->caption = $this->userid
+            ? get_string('chart_result_user', 'tiny_cursive')
+            : get_string('chart_result', 'tiny_cursive');
 
-        $params        = ['courseid' => $course, 'cmid' => $cmid];
-        $this->caption = get_string('chart_result', 'tiny_cursive');
-
-        if ($this->userid) {
-            $sql           .= ' AND f.userid = :userid';
-            $params['userid'] = $this->userid;
-            $this->caption    = get_string('chart_result_user', 'tiny_cursive');
-        }
-
-        $analytics = $DB->get_records_sql($sql, $params);
-        $writing   = [];
-        $cache     = [];
-
-        foreach ($analytics as $analytic) {
-            if (
-                !\tiny_cursive\local\report_access::can_view_attempt_record(
-                    $course,
-                    $cmid,
-                    (int) $analytic->userid,
-                    $cache
-                )
-            ) {
-                continue;
+        $writing = [];
+        $addpoint = function (string $label, float $effort, int $time, int $words, float $wpm) use (&$writing): void {
+            if ($time <= 0 || $words <= 0) {
+                return;
             }
-            $effortlevel = $this->get_effort_level($analytic->effort);
+            $effortlevel = $this->get_effort_level($effort);
             $key         = $effortlevel['label'];
 
             if (!isset($writing[$key])) {
@@ -193,42 +177,167 @@ class visualization {
                 $writing[$key]->data            = [];
             }
 
-            // Only add a point when all required numeric fields are present and non-null.
-            $hasmetrics = !empty($analytic->total_time_seconds)
-                && is_numeric($analytic->total_time_seconds)
-                && !empty($analytic->word_count)
-                && is_numeric($analytic->word_count)
-                && is_numeric($analytic->words_per_minute);
+            $point         = new stdClass();
+            $point->x      = $time;
+            $point->y      = $effort;
+            $point->label  = $label;
+            $point->effort = $effort;
+            $point->time   = $time;
+            $point->words  = $words;
+            $point->wpm    = $wpm;
 
-            if ($hasmetrics) {
-                $point         = new stdClass();
-                // X / y use the PHP-supplied defaults; scatter_chart.js remaps them
-                // client-side when the user changes the axis selectors.
-                $point->x      = (int) $analytic->total_time_seconds;
-                $point->y      = is_numeric($analytic->effort) ? (float) $analytic->effort : 0.0;
-                $point->label  = !empty($analytic->username) ? $analytic->username : '';
-                $point->effort = is_numeric($analytic->effort) ? (float) $analytic->effort : 0.0;
-                $point->time   = (int) $analytic->total_time_seconds;
-                $point->words  = (int) $analytic->word_count;
-                $point->wpm    = is_numeric($analytic->words_per_minute) ? (float) $analytic->words_per_minute : 0.0;
+            $writing[$key]->data[] = $point;
+        };
 
-                $writing[$key]->data[] = $point;
+        $configs = array_filter(
+            (array) get_config('tiny_cursive'),
+            fn($key) => str_starts_with($key, 'CUR'),
+            ARRAY_FILTER_USE_KEY
+        );
+        $cms = get_fast_modinfo($course)->get_cms();
+        $accesscache = [];
+        $ismoduleenabled = static function (int $cmid, bool $checkmodname) use ($course, $configs, $cms): bool {
+            $cm = $cms[$cmid] ?? null;
+            if (!$cm) {
+                return false;
+            }
+            if ($checkmodname && !in_array($cm->modname, constants::NAMES, true)) {
+                return false;
+            }
+            $key = "CUR{$course}{$cmid}";
+            return !(isset($configs[$key]) && !(int) $configs[$key]);
+        };
+
+        // 1. Keystroke captures.
+        if ($source === 'all' || $source === 'capture') {
+            $sql = 'SELECT f.id AS fileid, f.cmid,
+                           u.id AS usrid, u.firstname, u.lastname,
+                           u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename,
+                           f.userid, w.total_time_seconds, w.word_count, w.words_per_minute,
+                           d.meta AS effort
+                      FROM {tiny_cursive_files} f
+                      JOIN {course_modules} cm ON cm.id = f.cmid AND cm.course = f.courseid AND cm.deletioninprogress = 0
+                 LEFT JOIN {tiny_cursive_user_writing} w ON f.id = w.file_id
+                 LEFT JOIN {tiny_cursive_writing_diff} d ON f.id = d.file_id
+                 LEFT JOIN {user} u ON f.userid = u.id
+                     WHERE f.courseid = :courseid';
+            $params = ['courseid' => $course];
+
+            if (!empty($cmid)) {
+                $sql .= ' AND f.cmid = :cmid';
+                $params['cmid'] = $cmid;
+            }
+            if ($this->userid) {
+                $sql .= ' AND f.userid = :userid';
+                $params['userid'] = $this->userid;
+            }
+
+            foreach ($DB->get_records_sql($sql, $params) as $analytic) {
+                if (!$ismoduleenabled((int) $analytic->cmid, true)) {
+                    continue;
+                }
+                if (
+                    !report_access::can_view_attempt_record(
+                        $course,
+                        (int) $analytic->cmid,
+                        (int) $analytic->userid,
+                        $accesscache
+                    )
+                ) {
+                    continue;
+                }
+                $hasmetrics = !empty($analytic->total_time_seconds)
+                    && is_numeric($analytic->total_time_seconds)
+                    && !empty($analytic->word_count)
+                    && is_numeric($analytic->word_count)
+                    && is_numeric($analytic->words_per_minute);
+
+                if (!$hasmetrics) {
+                    continue;
+                }
+
+                $name = !empty($analytic->usrid) ? fullname($analytic) : '';
+                $effort = is_numeric($analytic->effort) ? (float) $analytic->effort : 0.0;
+                $addpoint(
+                    $name,
+                    $effort,
+                    (int) $analytic->total_time_seconds,
+                    (int) $analytic->word_count,
+                    (float) $analytic->words_per_minute
+                );
             }
         }
 
-        // Remove buckets that ended up with no valid points (guards against phantom
-        // legend entries when all records had null metrics), then re-index.
+        // 2. Verified PDF attestations.
+        if ($source === 'all' || $source === 'pdf') {
+            $sql = 'SELECT a.id, a.cmid, a.userid, a.metadata,
+                           u.id AS usrid, u.firstname, u.lastname,
+                           u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename
+                      FROM {tiny_cursive_attestation} a
+                      JOIN {course_modules} cm ON cm.id = a.cmid AND cm.course = a.courseid AND cm.deletioninprogress = 0
+                 LEFT JOIN {user} u ON a.userid = u.id
+                     WHERE a.courseid = :courseid
+                       AND a.status   = :status';
+            $params = [
+                'courseid' => $course,
+                'status'   => \tiny_cursive\local\attestation\manager::STATUS_VERIFIED,
+            ];
+
+            if (!empty($cmid)) {
+                $sql .= ' AND a.cmid = :cmid';
+                $params['cmid'] = $cmid;
+            }
+            if ($this->userid) {
+                $sql .= ' AND a.userid = :userid';
+                $params['userid'] = $this->userid;
+            }
+
+            foreach ($DB->get_records_sql($sql, $params) as $attestation) {
+                if (!$ismoduleenabled((int) $attestation->cmid, false)) {
+                    continue;
+                }
+                if (
+                    !report_access::can_view_attempt_record(
+                        $course,
+                        (int) $attestation->cmid,
+                        (int) $attestation->userid,
+                        $accesscache
+                    )
+                ) {
+                    continue;
+                }
+                $meta = $attestation->metadata ? json_decode($attestation->metadata, true) : null;
+                if (!is_array($meta)) {
+                    continue;
+                }
+
+                $time = isset($meta['active_typing_seconds']) && is_numeric($meta['active_typing_seconds'])
+                    ? (int) $meta['active_typing_seconds'] : 0;
+                $words = isset($meta['total_words']) && is_numeric($meta['total_words'])
+                    ? (int) $meta['total_words'] : 0;
+                $wpm = isset($meta['wpm']) && is_numeric($meta['wpm'])
+                    ? (float) $meta['wpm'] : 0.0;
+                $effort = isset($meta['effort_percent']) && is_numeric($meta['effort_percent'])
+                    ? ((float) $meta['effort_percent']) / 100.0 : 0.0;
+
+                if ($time <= 0 || $words <= 0) {
+                    continue;
+                }
+
+                $name = !empty($attestation->usrid) ? fullname($attestation) : '';
+                $addpoint($name, $effort, $time, $words, $wpm);
+            }
+        }
+
+        // Remove empty buckets and re-index.
         $writing = array_values(array_filter($writing, function ($bucket) {
             return !empty($bucket->data);
         }));
 
-        if (count($analytics) > 0 && $cmid) {
+        if (!empty($writing)) {
             return $writing;
-        } else if (count($analytics) === 0 && $cmid == 0) {
-            return ['state' => 'apply_filter'];
-        } else if (count($analytics) === 0 && $cmid) {
-            return ['state' => 'no_submission'];
         }
+        return ['state' => 'no_submission'];
     }
 
     /**

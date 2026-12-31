@@ -11,6 +11,33 @@
     --tiny-cursive-danger: #c5221f;
 }
 
+/* Links to the Cursive verification page read from an uploaded PDF (grading table and grader). */
+.tiny_cursive-attestation {
+    margin-top: 0.25rem;
+    line-height: 1.4;
+}
+
+.tiny_cursive-attestation-link {
+    display: inline-block;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--tiny-cursive-action);
+    border-radius: 1rem;
+    color: var(--tiny-cursive-action);
+    text-decoration: underline;
+    white-space: nowrap;
+}
+
+.tiny_cursive-attestation-link:hover,
+.tiny_cursive-attestation-link:focus {
+    color: var(--tiny-cursive-text-dark);
+    border-color: var(--tiny-cursive-text-dark);
+}
+
+.tiny_cursive-attestation-file {
+    display: inline-block;
+    overflow-wrap: anywhere;
+}
+
 #page-mod-lesson-view .tiny_cursive-replay-button .tiny_cursive-replay-left {
     padding: 4px 14px;
 }
@@ -293,7 +320,7 @@ body#page-cws #region-main > div {
 
 .tiny_cursive-nav-tab .tiny_cursive-nav-item .nav-link:disabled {
     cursor: not-allowed;
-    opacity: .65;
+    opacity: .45;
 }
 
 .tiny_cursive-nav-tab .tiny_cursive-nav-item .nav-link svg {
@@ -320,6 +347,7 @@ body#page-cws #region-main > div {
     border-radius: .2rem .2rem 1.1rem 1.1rem;
     padding: 1.2rem 1rem 1rem 2rem;
     height: 500px;
+    max-height: calc(100vh - 180px);
     text-align: start;
     overflow: auto;
 }
@@ -360,6 +388,15 @@ body#page-cws #region-main > div {
     grid-template-columns: 200px minmax(0, 1fr);
     background-color: #f3f3f3;
     max-height: 100%;
+}
+
+.tiny_cursive-main > [id^="player_"] {
+    grid-column: 2;
+    min-height: 0;
+}
+
+.tiny_cursive-main > [id^="player_"]:empty {
+    display: none;
 }
 
 .tiny_cursive .tiny_cursive_outputElement[data-label='replay'] {
@@ -1870,6 +1907,11 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     gap: .5rem;
 }
 
+/* Room for the indicator: in narrow editors the last menus wrap to a second row instead of sitting under it. */
+.tox .tiny_cursive_has_state > .tox-menubar {
+    padding-inline-end: 9rem;
+}
+
 .tox .tiny_cursive_StateButtonWrap {
     background: none;
     border: 0;
@@ -2227,7 +2269,8 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     margin-bottom: 24px;
 }
 
-@media (max-width: 991px) {
+/* Below this width the chart column is too narrow for the title, legend and plot to share. */
+@media (max-width: 1399px) {
     .cursive-report-v2 .cursive-top-grid {
         grid-template-columns: 1fr;
     }
@@ -2251,6 +2294,10 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
     padding: 14px 20px;
     background: #f8f9fa;
     border-bottom: 1px solid #dee2e6;
+}
+
+.cursive-report-v2 .cursive-top-grid .cursive-card-header {
+    min-height: 64px;
 }
 
 .cursive-report-v2 .cursive-card-header-title {
@@ -2521,6 +2568,156 @@ body.tox-fullscreen .tiny-cursive-modal .modal-dialog .modal-header {
 
 .tiny_cursive-rubric-band {
     font-weight: 600;
+}
+
+/* Unified Course Activity Report table (captures + PDF attestations). */
+.tiny_cursive-unified-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .75rem 1rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+}
+
+.tiny_cursive-source-filters {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    padding: .2rem;
+    border: 1px solid #e2e8f0;
+    border-radius: .5rem;
+    background: #fff;
+}
+
+.tiny_cursive-source-filter {
+    border: 0;
+    background: transparent;
+    color: #475569;
+    font-size: .8125rem;
+    font-weight: 600;
+    padding: .35rem .75rem;
+    border-radius: .375rem;
+    cursor: pointer;
+    line-height: 1.25;
+    text-decoration: none;
+}
+
+.tiny_cursive-source-filter:hover {
+    color: #0f172a;
+    background: #f1f5f9;
+    text-decoration: none;
+}
+
+.tiny_cursive-source-filter.is-active {
+    color: #fff;
+    background: #1e3a5f;
+}
+
+.tiny_cursive-source-filter:focus-visible {
+    outline: 2px solid var(--tiny-cursive-action);
+    outline-offset: 2px;
+}
+
+.tiny_cursive-perpage {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.tiny_cursive-perpage-label {
+    font-size: .8125rem;
+    font-weight: 600;
+    color: #475569;
+}
+
+.tiny_cursive-shared-key-banner {
+    padding: .6rem 1rem;
+    font-size: .8125rem;
+    color: #78350f;
+    background: #fffbeb;
+    border-bottom: 1px solid #fde68a;
+}
+
+.tiny_cursive-cell-primary {
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.tiny_cursive-cell-secondary {
+    font-size: .75rem;
+    color: #64748b;
+}
+
+.tiny_cursive-cell-subtext {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tiny_cursive-cell-date {
+    white-space: nowrap;
+    font-size: .8125rem;
+    color: #475569;
+    font-variant-numeric: tabular-nums;
+}
+
+.tiny_cursive-source-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: .2rem .55rem;
+    border-radius: 999px;
+    font-size: .75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+
+.tiny_cursive-source-badge--capture {
+    color: #1e3a8a;
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+
+.tiny_cursive-source-badge--pdf {
+    color: #334155;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+}
+
+.tiny_cursive-source-badge--pdf.is-verified {
+    color: #065f46;
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+}
+
+.tiny_cursive-key-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    padding: .2rem .5rem;
+    border-radius: .375rem;
+    font-size: .75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #334155;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+}
+
+.tiny_cursive-key-pill code {
+    color: inherit;
+    font-size: .75rem;
+}
+
+.tiny_cursive-key-pill--shared,
+.tiny_cursive-key-pill--new {
+    color: #92400e;
+    background: #fffbeb;
+    border-color: #fcd34d;
 }
 
 .tiny_cursive-timer-toggle {

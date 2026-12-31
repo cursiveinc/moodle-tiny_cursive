@@ -149,4 +149,69 @@ class tiny_cursive_generator extends component_generator_base {
 
         return $file;
     }
+
+    /**
+     * Create an attestation row as if a Cursive PDF had been uploaded and looked up already.
+     *
+     * @param array|stdClass $record Keys: userid and cmid (required); attestationid, kid, sharemode,
+     *     status (a manager::STATUS_* value, verified by default), filename, doctitle, effort_percent,
+     *     active_typing_seconds, wpm, total_words, typed_verified_pct, authorship_verified, timecreated.
+     * @return stdClass The tiny_cursive_attestation record.
+     */
+    public function create_attestation($record): stdClass {
+        global $DB;
+
+        $record = (object) $record;
+        if (empty($record->userid) || empty($record->cmid)) {
+            throw new coding_exception('userid and cmid are required');
+        }
+        $cm = get_coursemodule_from_id('', $record->cmid, 0, false, MUST_EXIST);
+        $now = (int) ($record->timecreated ?? time());
+        $id = $record->attestationid ?? \core\uuid::generate();
+        $sharemode = $record->sharemode ?? \tiny_cursive\local\attestation\pdf_parser::MODE_SECURE;
+        $url = $sharemode === \tiny_cursive\local\attestation\pdf_parser::MODE_PUBLIC
+            ? "https://cursivetechnology.com/verify/{$id}"
+            : "https://cursivetechnology.com/v/{$id}?tok=" . str_repeat('ab', 32);
+        $status = (int) ($record->status ?? \tiny_cursive\local\attestation\manager::STATUS_VERIFIED);
+
+        $metadata = null;
+        if ($status === \tiny_cursive\local\attestation\manager::STATUS_VERIFIED) {
+            $metadata = json_encode([
+                'effort_percent' => (int) ($record->effort_percent ?? 91),
+                'active_typing_seconds' => (int) ($record->active_typing_seconds ?? 324),
+                'wpm' => (int) ($record->wpm ?? 27),
+                'total_words' => (int) ($record->total_words ?? 146),
+                'typed_verified_pct' => (int) ($record->typed_verified_pct ?? 86),
+                'authorship_verified' => (bool) ($record->authorship_verified ?? true),
+                'autotyper_detected' => false,
+                'signature_alg' => 'ES256',
+                'created_at' => '',
+                'freshness' => '',
+            ]);
+        }
+
+        $attestation = (object) [
+            'userid' => (int) $record->userid,
+            'courseid' => (int) $cm->course,
+            'cmid' => (int) $cm->id,
+            'modulename' => $cm->modname,
+            'resourceid' => (int) ($record->resourceid ?? 0),
+            'fileid' => 0,
+            'contenthash' => sha1($id . $record->userid),
+            'filename' => $record->filename ?? 'Essay - Cursive Authorship Review.pdf',
+            'attestationid' => $id,
+            'verifyurl' => $url,
+            'sharemode' => $sharemode,
+            'source' => \tiny_cursive\local\attestation\pdf_parser::SOURCE_LINK,
+            'status' => $status,
+            'kid' => $record->kid ?? null,
+            'doctitle' => $record->doctitle ?? 'Essay draft',
+            'metadata' => $metadata,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ];
+        $attestation->id = $DB->insert_record('tiny_cursive_attestation', $attestation);
+
+        return $attestation;
+    }
 }

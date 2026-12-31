@@ -33,6 +33,7 @@
  */
 
 import Chart from 'core/chartjs';
+import Modal from 'core/modal';
 import {get_strings as getStrings} from 'core/str';
 
 /** @type {string} localStorage key used to persist axis preferences. */
@@ -246,11 +247,11 @@ const buildDataTable = (datasets, strings) => {
 };
 
 /**
- * Adds a "Show data table" disclosure under the canvas and returns a refresh hook.
+ * Adds a "Show data table" button under the canvas that opens the chart data in a Moodle modal.
  *
  * @param {HTMLCanvasElement} canvasEl - The chart canvas.
  * @param {object} strings - Resolved lang strings.
- * @returns {{refresh: Function}} Hook that rebuilds the table from the given datasets.
+ * @returns {{refresh: Function}} Hook that updates the datasets displayed in the modal.
  */
 const createTableControls = (canvasEl, strings) => {
     const wrap = document.createElement('div');
@@ -258,34 +259,46 @@ const createTableControls = (canvasEl, strings) => {
 
     const toggle = document.createElement('button');
     toggle.type = 'button';
-    toggle.className = 'btn btn-secondary btn-sm';
+    toggle.className = 'btn btn-outline-secondary btn-sm';
     toggle.id = `${canvasEl.id}-table-toggle`;
     toggle.textContent = strings.tableshow;
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-controls', `${canvasEl.id}-table`);
+    toggle.setAttribute('aria-haspopup', 'dialog');
 
-    const holder = document.createElement('div');
-    holder.id = `${canvasEl.id}-table`;
-    holder.className = 'table-responsive mt-2';
-    holder.hidden = true;
+    let latestDatasets = [];
+    let modalPromise = null;
 
     toggle.addEventListener('click', () => {
-        const open = holder.hidden;
-        holder.hidden = !open;
-        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        toggle.textContent = open ? strings.tablehide : strings.tableshow;
+        const bodyWrap = document.createElement('div');
+        bodyWrap.className = 'table-responsive';
+        const table = buildDataTable(latestDatasets, strings);
+        table.classList.add('table-striped', 'table-hover', 'mb-0');
+        bodyWrap.appendChild(table);
+
+        if (!modalPromise) {
+            modalPromise = Modal.create({
+                title: strings.effortscore,
+                body: '',
+                large: true,
+                removeOnClose: false,
+            });
+        }
+        modalPromise.then(modal => {
+            modal.setBody(bodyWrap);
+            modal.show();
+            return modal;
+        }).catch(error => {
+            modalPromise = null;
+            window.console.error(error);
+        });
     });
 
-    wrap.append(toggle, holder);
+    wrap.appendChild(toggle);
     canvasEl.parentElement.appendChild(wrap);
 
     return {
         refresh: (datasets, hasPoints) => {
-            holder.replaceChildren();
+            latestDatasets = datasets || [];
             wrap.hidden = !hasPoints;
-            if (hasPoints) {
-                holder.appendChild(buildDataTable(datasets, strings));
-            }
         },
     };
 };

@@ -907,6 +907,21 @@ function sentMobileInput(key) {
     }
 
     /**
+     * Height of one menubar row, so the indicator lines up with the first row when the menus wrap.
+     *
+     * @param {HTMLElement} menubar - This editor's menubar
+     * @returns {string} CSS height, or an empty string (the stylesheet's default) while TinyMCE has not added the menus yet
+     */
+    function menuRowHeight(menubar) {
+        const item = menubar.querySelector('[role="menuitem"]');
+        if (!item?.offsetHeight) {
+            return '';
+        }
+        const style = window.getComputedStyle(item);
+        return `${item.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom)}px`;
+    }
+
+    /**
      * Move this editor's existing indicator to where the current mode shows it: the document-mode
      * sidebar when fullscreen, otherwise back beside the editor's menubar.
      */
@@ -928,9 +943,7 @@ function sentMobileInput(key) {
         const menubar = editor?.container?.querySelector('div[role="menubar"].tox-menubar');
         if (menubar && wrapper.previousElementSibling !== menubar) {
             wrapper.style.marginTop = '';
-            if (menubar.offsetHeight > 0) {
-                wrapper.style.height = `${menubar.offsetHeight}px`;
-            }
+            wrapper.style.height = menuRowHeight(menubar);
             menubar.parentElement?.classList.add('tiny_cursive_has_state');
             menubar.insertAdjacentElement('afterend', wrapper);
         }
@@ -990,9 +1003,7 @@ function sentMobileInput(key) {
         const header = menubar.parentElement;
         if (header && !header.querySelector(`#${elementId}`)) {
             header.classList.add('tiny_cursive_has_state');
-            if (menubar.offsetHeight > 0) {
-                rightWrapper.style.height = `${menubar.offsetHeight}px`;
-            }
+            rightWrapper.style.height = menuRowHeight(menubar);
             menubar.insertAdjacentElement('afterend', rightWrapper);
         }
         Autosave.getInstance(editor, rightWrapper, moduleIds, isFullScreen);

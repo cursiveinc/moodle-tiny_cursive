@@ -53,10 +53,9 @@ export const init = () => {
                 userid: userid,
                 cmid: cmid,
             }
-        }])[0].done((response) => {
-            if (response) {
-                form.submit();
-            }
+        }])[0].done(() => {
+            // False only means there was no Cursive data to delete, so the removal still goes ahead.
+            form.submit();
         }).fail(async(failure) => {
             window.console.error('AJAX request failed:', failure);
             error.textContent = await getString('remove_submission_failed', 'tiny_cursive');
