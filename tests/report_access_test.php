@@ -414,6 +414,9 @@ final class report_access_test extends advanced_testcase {
         $uploads = report_access::get_report_uploads((int) $course->id);
         $this->assertSame([$student1->id . '-' . $assign->cmid], array_keys($uploads));
 
+        $csvrows = report_access::get_csv_export_rows((int) $course->id, 0);
+        $this->assertSame([fullname($student1), fullname($student1)], array_column($csvrows, 0));
+
         $chart = new \tiny_cursive\local\page\visualization((int) $course->id, '', 0, 0);
         $method = new \ReflectionMethod($chart, 'get_course_analytics');
         $method->setAccessible(true);
@@ -429,10 +432,11 @@ final class report_access_test extends advanced_testcase {
      * @param int $userid
      * @param int $cmid
      * @param int $courseid
+     * @param array $overrides Field values that replace the defaults.
      */
-    private function create_upload(int $userid, int $cmid, int $courseid): void {
+    private function create_upload(int $userid, int $cmid, int $courseid, array $overrides = []): void {
         global $DB;
-        $DB->insert_record('tiny_cursive_attestation', (object) [
+        $DB->insert_record('tiny_cursive_attestation', (object) array_merge([
             'userid' => $userid,
             'courseid' => $courseid,
             'cmid' => $cmid,
@@ -449,6 +453,64 @@ final class report_access_test extends advanced_testcase {
             ]),
             'timecreated' => time(),
             'timemodified' => time(),
+        ], $overrides));
+    }
+
+    /**
+     * The export has a row for each uploaded PDF, in the same columns as captured writing.
+     */
+    public function test_csv_export_includes_pdf_uploads(): void {
+        $gen = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $assign = $gen->create_module('assign', ['course' => $course->id, 'name' => 'Essay']);
+        $student = $gen->create_and_enrol($course, 'student');
+        $teacher = $gen->create_and_enrol($course, 'editingteacher');
+        $this->create_attempt((int) $student->id, (int) $assign->cmid, (int) $course->id);
+        $this->create_upload((int) $student->id, (int) $assign->cmid, (int) $course->id);
+        $this->create_upload((int) $student->id, (int) $assign->cmid, (int) $course->id, [
+            'contenthash' => sha1('pending'),
+            'status' => \tiny_cursive\local\attestation\manager::STATUS_PENDING,
+            'metadata' => null,
         ]);
+
+        $this->setUser($teacher);
+        $this->reset_page();
+        $rows = report_access::get_csv_export_rows((int) $course->id);
+        $this->assertCount(3, $rows);
+        $this->assertCount(1, array_unique(array_map('count', $rows)));
+
+        [$capture, $verified, $pending] = $rows;
+        $this->assertSame(['Essay', 'Capture'], array_slice($capture, 14));
+        $this->assertSame([fullname($student), $student->email], array_slice($verified, 0, 2));
+        $this->assertEquals([600, 300, '30.00', '0.90'], [$verified[3], $verified[8], $verified[9], $verified[13]]);
+        $this->assertSame(['Essay', 'PDF - Verified'], array_slice($verified, 14));
+        // Values the PDF does not report are empty, not zero.
+        $this->assertSame('', $verified[4]);
+        $this->assertSame(['', '', ''], [$pending[3], $pending[11], $pending[13]]);
+        $this->assertSame('PDF - Awaiting lookup', $pending[15]);
+    }
+
+    /**
+     * Captures and PDF uploads are sorted as one list.
+     */
+    public function test_sort_report_entries_mixes_captures_and_uploads(): void {
+        $capture = static fn(int $id, string $name, int $time): \stdClass => (object) [
+            'usrid' => $id, 'firstname' => $name, 'lastname' => 'Test', 'email' => "{$id}@example.com", 'timemodified' => $time,
+        ];
+        $upload = static fn(int $id, string $name, int $time): \stdClass => (object) [
+            'userid' => $id, 'latest' => $time,
+            'user' => (object) ['firstname' => $name, 'lastname' => 'Test', 'email' => "{$id}@example.com"],
+        ];
+        $captures = [$capture(1, 'Zoe', 10), $capture(3, 'Bea', 40)];
+        $uploads = [$upload(2, 'adam', 30), $upload(1, 'Zoe', 5)];
+        $order = static fn(string $by): array => array_map(
+            static fn($entry) => ($entry->isupload ? 'pdf' : 'typed') . $entry->userid,
+            report_access::sort_report_entries($captures, $uploads, $by)
+        );
+
+        $this->assertSame(['pdf1', 'typed1', 'pdf2', 'typed3'], $order('id'));
+        $this->assertSame(['pdf2', 'typed3', 'pdf1', 'typed1'], $order('name'));
+        $this->assertSame(['pdf1', 'typed1', 'pdf2', 'typed3'], $order('email'));
+        $this->assertSame(['pdf1', 'typed1', 'pdf2', 'typed3'], $order('date'));
     }
 }

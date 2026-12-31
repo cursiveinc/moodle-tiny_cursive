@@ -342,6 +342,7 @@ class cursive_json_func_data extends external_api {
                 'cmid' => new external_value(PARAM_INT, 'cmid', VALUE_DEFAULT, null),
                 'questionid' => new external_value(PARAM_INT, 'questionid', VALUE_DEFAULT, null),
                 'userid' => new external_value(PARAM_INT, 'userid', VALUE_DEFAULT, null),
+                'slot' => new external_value(PARAM_INT, 'Question slot, used when questionid is not known', VALUE_DEFAULT, 0),
             ],
         );
     }
@@ -354,13 +355,14 @@ class cursive_json_func_data extends external_api {
      * @param int $cmid The course module ID
      * @param int $questionid The question ID
      * @param int $userid The user ID
+     * @param int $slot The question's slot in the attempt, used when questionid is empty
      * @return string JSON encoded array containing comment data and user writing metrics
      * @throws coding_exception If parameters are invalid
      * @throws dml_exception If there is a database error
      * @throws invalid_parameter_exception If parameters fail validation
      * @throws moodle_exception If capability check fails
      */
-    public static function get_comment_link($id, $modulename, $cmid, $questionid, $userid) {
+    public static function get_comment_link($id, $modulename, $cmid, $questionid, $userid, $slot = 0) {
         global $DB, $CFG, $USER;
         require_once($CFG->dirroot . '/lib/accesslib.php');
         require_once($CFG->dirroot . '/question/lib.php');
@@ -372,6 +374,7 @@ class cursive_json_func_data extends external_api {
                 'cmid' => $cmid,
                 'questionid' => $questionid,
                 'userid' => $userid,
+                'slot' => $slot,
             ],
         );
 
@@ -392,6 +395,25 @@ class cursive_json_func_data extends external_api {
         // caller reaches.
         if ($params['modulename'] !== 'quiz') {
             throw new invalid_parameter_exception('modulename must be "quiz"');
+        }
+
+        // The review page only names the question to people who may edit it, so other teachers send
+        // the slot. The attempt has to belong to this quiz and to the user being asked about.
+        if (empty($params['questionid']) && $params['slot'] > 0) {
+            $params['questionid'] = (int) $DB->get_field_sql(
+                "SELECT qa.questionid
+                   FROM {quiz_attempts} quiza
+                   JOIN {course_modules} cm ON cm.instance = quiza.quiz AND cm.id = :cmid
+                   JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
+                   JOIN {question_attempts} qa ON qa.questionusageid = quiza.uniqueid AND qa.slot = :slot
+                  WHERE quiza.id = :attemptid AND quiza.userid = :userid",
+                [
+                    'cmid' => $params['cmid'],
+                    'slot' => $params['slot'],
+                    'attemptid' => $params['id'],
+                    'userid' => $params['userid'],
+                ],
+            );
         }
 
         $data['filename'] = '';

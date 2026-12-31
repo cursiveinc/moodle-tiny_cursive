@@ -82,7 +82,8 @@ class behat_tiny_cursive extends behat_base {
      *
      * @Given the following Cursive submissions exist:
      * @param TableNode $table Columns: user (username), module (e.g. assign), activity (its name);
-     *     optionally effort, score, total_time_seconds and word_count.
+     *     optionally effort, score, total_time_seconds and word_count. For a quiz, question (its name)
+     *     ties the capture to that question in the user's latest attempt.
      */
     public function the_following_cursive_submissions_exist(TableNode $table): void {
         global $DB;
@@ -98,6 +99,11 @@ class behat_tiny_cursive extends behat_base {
                 if (isset($row[$key]) && $row[$key] !== '') {
                     $record[$key] = $row[$key];
                 }
+            }
+            if (!empty($row['question'])) {
+                $attempts = $DB->get_records('quiz_attempts', ['quiz' => $cm->instance, 'userid' => $record['userid']], 'id DESC');
+                $record['resourceid'] = array_key_first($attempts);
+                $record['questionid'] = $DB->get_field('question', 'id', ['name' => $row['question']], MUST_EXIST);
             }
             $generator->create_submission($record);
         }

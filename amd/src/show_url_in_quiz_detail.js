@@ -69,7 +69,7 @@ define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./anal
             let attemptId = parm.searchParams.get('attempt');
             let cmid = M.cfg.contextInstanceId;
             var userid = '';
-            var tableRow = $('table.generaltable.generalbox.quizreviewsummary tbody tr');
+            var tableRow = $('table.quizreviewsummary tbody tr');
             tableRow.each(function() {
                 var href = $(this).find('a[href*="/user/view.php"]').attr('href');
                 if (href) {
@@ -80,16 +80,20 @@ define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./anal
                 }
             });
 
-            $('#page-mod-quiz-review .info').each(function() {
+            if (!userid) {
+                return;
+            }
 
-                var editQuestionLink = $(this).find('.editquestion a[href*="question/bank/editquestion/question.php"]');
-                var questionid = 0;
-                if (editQuestionLink.length > 0) {
-                    editQuestionLink = editQuestionLink.attr('href');
-                    questionid = editQuestionLink.match(/&id=(\d+)/)[1];
+            $('#page-mod-quiz-review .que').each(function() {
+                const que = $(this);
+                // The div id is question-{usage}-{slot} for everyone. The "Edit question" link that names the
+                // question is only there for people who may edit it, so the server looks it up from the slot.
+                const slot = (this.id.match(/^question-\d+-(\d+)$/) || [])[1];
+                if (!slot) {
+                    return;
                 }
 
-                let args = {id: attemptId, modulename: "quiz", "cmid": cmid, "questionid": questionid, "userid": userid};
+                let args = {id: attemptId, modulename: "quiz", "cmid": cmid, "questionid": 0, "userid": userid, "slot": slot};
                 let methodname = 'tiny_cursive_get_comment_link';
                 let com = AJAX.call([{methodname, args}]);
                 com[0].done(function(json) {
@@ -97,12 +101,7 @@ define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./anal
 
                     if (data.data.filename) {
 
-                        var content = $('.que.essay .editquestion a[href*="question/bank/editquestion/question.php"][href*="&id='
-                            + data.data.questionid + '"]');
-                        if (content.length == 0) {
-                            content = $('.que.aitext .editquestion a[href*="question/bank/editquestion/question.php"][href*="&id='
-                            + data.data.questionid + '"]');
-                        }
+                        const questionid = data.data.questionid;
                         var filepath = '';
                         if (data.data.filename) {
                             filepath = data.data.filename;
@@ -117,7 +116,6 @@ define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./anal
                         }
 
                         // The question's info column, so a reader of the question text never meets a control mid-sentence.
-                        const que = content.closest('.que');
                         (que.find('.info').length ? que.find('.info') : que.find('.qtext')).append(analyticButtonDiv);
 
                         let myEvents = new AnalyticEvents();
@@ -138,8 +136,7 @@ define(["jquery", "core/ajax", "core/str", "core/templates", "./replay", "./anal
                         myEvents.replyWriting(userid, filepath, questionid, replayInstances);
 
                     }
-                });
-                return com.usercomment;
+                }).fail(error => window.console.error(error));
             });
         },
     };

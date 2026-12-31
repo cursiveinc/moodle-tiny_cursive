@@ -72,13 +72,16 @@ export const quizView = (scoreSetting, hasApiKey, userid) => {
     let queObjects = document.querySelectorAll('.que');
     if (queObjects.length > 0) {
         queObjects.forEach(queObject => {
-            let questionid = getQuizQuestionId(queObject.querySelector('.questionflagpostdata'));
+            let flagData = queObject.querySelector('.questionflagpostdata');
+            // Without permission to flag questions there is no flag data: send the slot from question-{usage}-{slot}.
+            let slot = queObject.id.match(/^question-\d+-(\d+)$/)?.[1] ?? 0;
+            let questionid = flagData ? getQuizQuestionId(flagData) : 0;
             let cmid = M.cfg.contextInstanceId;
             let attemptId = new URLSearchParams(window.location.search).get('attempt');
-            let args = {id: attemptId, modulename: "quiz", cmid: cmid, questionid: questionid, userid: userid};
+            let args = {id: attemptId, modulename: "quiz", cmid: cmid, questionid: questionid, userid: userid, slot: slot};
             let studentData = getStudentData('tiny_cursive_get_comment_link', args);
             let target = queObject.querySelector('.info') || queObject.querySelector('.content .qtext');
-            setStudentView(studentData, hasApiKey, userid, scoreSetting, target, questionid, "quiz");
+            setStudentView(studentData, hasApiKey, userid, scoreSetting, target, questionid || slot, "quiz");
 
         });
     }

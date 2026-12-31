@@ -24,6 +24,7 @@
  */
 
 use tiny_cursive\constants;
+use tiny_cursive\local\report_access;
 
 /**
  * tiny_cursive_renderer
@@ -39,6 +40,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
      * @param string $baseurl Base URL for pagination links
      * @param array $uploads PDF uploads grouped by student and activity, from manager::uploads_for_report().
      * @param string $source Active source filter ('all', 'capture', or 'pdf').
+     * @param string $orderby Sort column (id, name, email, date), applied across both kinds of row.
      * @return void
      * @throws coding_exception
      * @throws dml_exception
@@ -51,19 +53,54 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         $limit = 5,
         $baseurl = '',
         array $uploads = [],
-        string $source = 'all'
+        string $source = 'all',
+        string $orderby = 'id'
     ) {
         global $CFG;
         require_once($CFG->dirroot . "/lib/editor/tiny/plugins/cursive/lib.php");
 
         $showcaptures = ($source === 'all' || $source === 'capture');
         $showpdfs = ($source === 'all' || $source === 'pdf');
-        $totalcount = (int) ($users['count'] ?? 0);
-        $data       = $showcaptures ? ($users['data'] ?? []) : [];
         $configs = get_config('tiny_cursive');
         $configs = array_filter((array)$configs, fn($key) => str_starts_with($key, 'CUR'), ARRAY_FILTER_USE_KEY);
         $modinfo  = get_fast_modinfo($courseid);
         $cms = $modinfo->get_cms(); // Course modules.
+
+        // Leave out activities where Cursive is off before counting and paging, so pages are full.
+        $isenabled = static function (int $cmid) use ($configs, $courseid): bool {
+            $key = "CUR{$courseid}{$cmid}";
+            return !isset($configs[$key]) || (int) $configs[$key];
+        };
+        $captures = array_filter($users['data'] ?? [], static function ($user) use ($cms, $isenabled): bool {
+            $cm = $cms[$user->cmid] ?? null;
+            return $cm && in_array($cm->modname, constants::NAMES, true) && $isenabled((int) $cm->id);
+        });
+        $uploads = array_filter($uploads, static function ($upload) use ($cms, $isenabled): bool {
+            return isset($cms[$upload->cmid]) && $upload->user && $isenabled((int) $upload->cmid);
+        });
+        $capturecount = count($captures);
+        $pdfcount = count($uploads);
+
+        $sharedkeys = [];
+        foreach ($uploads as $upload) {
+            if (($upload->keystatus ?? '') === 'shared') {
+                $sharedkeys += array_fill_keys($upload->kids, true);
+            }
+        }
+
+        $entries = report_access::sort_report_entries(
+            $showcaptures ? $captures : [],
+            $showpdfs ? $uploads : [],
+            $orderby
+        );
+        $activetotal = count($entries);
+        if ($limit > 0) {
+            $entries = array_slice($entries, max(0, $page) * $limit, $limit);
+        }
+        // Positions on the page are kept as keys, so both kinds of row go back in sorted order.
+        $data = array_map(fn($entry) => $entry->record, array_filter($entries, fn($entry) => !$entry->isupload));
+        $pageuploads = array_map(fn($entry) => $entry->record, array_filter($entries, fn($entry) => $entry->isupload));
+
         $titleids = ['forum' => [], 'diary' => []];
         foreach ($data as $user) {
             $cm = $cms[$user->cmid] ?? null;
@@ -91,25 +128,11 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         ]);
 
         $dateformat = get_string('strftimedatetimeshort', 'langconfig');
-        $userdata      = [];
+        $rows       = [];
 
-        foreach ($data as $user) {
-            $cm = $cms[$user->cmid] ?? null;
-
-            if (!$cm) {
-                continue;
-            }
-
+        foreach ($data as $position => $user) {
+            $cm = $cms[$user->cmid];
             $filepath = $user->filename;
-            $key = "CUR{$courseid}{$cm->id}";
-
-            if (!in_array($cm->modname, constants::NAMES, true)) {
-                continue;
-            }
-            // Excluding cursive disabled modules.
-            if (isset($configs[$key]) && !(int)$configs[$key]) {
-                continue;
-            }
 
             $module = (object) ['name' => $cm->name];
             if (isset($customtitles[$cm->modname][$user->fileid])) {
@@ -162,29 +185,15 @@ class tiny_cursive_renderer extends plugin_renderer_base {
                         ],
                 )
             );
-            $userdata[] = $row;
+            $rows[$position] = $row;
         }
 
         // PDF uploads, one row per student and activity. Their ids live in their own namespace
         // ("pdf{user}c{cm}") so a student with both a capture and an upload in one activity never
         // shares a modal id with the capture row, and their modal is fed by the per-student payload.
-        $uploadrows = [];
-        $sharedkeys = [];
-        foreach ($uploads as $upload) {
-            $cm = $cms[$upload->cmid] ?? null;
-            if (!$cm || !$upload->user) {
-                continue;
-            }
-            $key = "CUR{$courseid}{$cm->id}";
-            if (isset($configs[$key]) && !(int)$configs[$key]) {
-                continue;
-            }
+        foreach ($pageuploads as $position => $upload) {
+            $cm = $cms[$upload->cmid];
             $keystatus = $upload->keystatus ?? '';
-            if ($keystatus === 'shared') {
-                foreach ($upload->kids as $kid) {
-                    $sharedkeys[$kid] = true;
-                }
-            }
             $keyshortlabel = $keystatus !== ''
                 ? get_string('report_key_' . $keystatus . '_short', 'tiny_cursive')
                 : '';
@@ -207,7 +216,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
                     'count' => $upload->count,
                 ]);
 
-            $uploadrows[] = [
+            $rows[$position] = [
                 'source'        => 'pdf',
                 'ispdf'         => true,
                 'username'      => fullname($upload->user),
@@ -236,33 +245,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
             ];
         }
 
-        $capturecount = $totalcount;
-        $pdfcount = count($uploadrows);
-        if ($limit > 0) {
-            $offset = $page * $limit;
-            if ($source === 'capture') {
-                $pagedrows = $userdata;
-                $activetotal = $capturecount;
-            } else if ($source === 'pdf') {
-                $pagedrows = array_slice($uploadrows, $offset, $limit);
-                $activetotal = $pdfcount;
-            } else {
-                $activetotal = $capturecount + $pdfcount;
-                if ($offset < $capturecount) {
-                    $pagedrows = $userdata;
-                    if ($offset + $limit > $capturecount) {
-                        $remaining = max(0, $limit - count($pagedrows));
-                        $pagedrows = array_merge($pagedrows, array_slice($uploadrows, 0, $remaining));
-                    }
-                } else {
-                    $pagedrows = array_slice($uploadrows, $offset - $capturecount, $limit);
-                }
-            }
-        } else {
-            $allrows = array_merge($showcaptures ? $userdata : [], $showpdfs ? $uploadrows : []);
-            $activetotal = count($allrows);
-            $pagedrows = $allrows;
-        }
+        ksort($rows);
         $sharedkeylist = implode(', ', array_keys($sharedkeys));
         $base = $baseurl instanceof moodle_url ? $baseurl : new moodle_url($baseurl);
 
@@ -287,8 +270,8 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         $showperpage = ($capturecount + $pdfcount) > 10 || $limit !== 10;
 
         echo $this->output->render_from_template('tiny_cursive/writing_activity_report', [
-            'rows' => $pagedrows,
-            'hasrows' => !empty($pagedrows),
+            'rows' => array_values($rows),
+            'hasrows' => !empty($rows),
             'hasuploads' => $showpdfs && $pdfcount > 0,
             'showfilters' => $pdfcount > 0,
             'showtoolbar' => $pdfcount > 0 || $showperpage,
@@ -419,7 +402,7 @@ class tiny_cursive_renderer extends plugin_renderer_base {
         // Without a course filter, a grader only gets keys from courses they can report on.
         $keycourses = (int) $courseid;
         if (!$keycourses && (int) $USER->id !== (int) $userid) {
-            $keycourses = \tiny_cursive\local\report_access::get_viewable_course_ids_for_user((int) $userid);
+            $keycourses = report_access::get_viewable_course_ids_for_user((int) $userid);
         }
         $keyhistory = \tiny_cursive\local\attestation\manager::key_history((int) $userid, $keycourses, $isgrader);
         $keyhistory['own'] = !$isgrader;
