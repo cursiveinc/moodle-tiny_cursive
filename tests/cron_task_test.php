@@ -238,6 +238,92 @@ final class cron_task_test extends advanced_testcase {
     }
 
     /**
+     * Text saved while a record is being uploaded is sent by the next run, and only then.
+     *
+     * @dataProvider upload_outcome_provider
+     * @param string $outcome What the first upload returns.
+     */
+    public function test_save_during_upload_is_sent_by_next_run(string $outcome): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        set_config('cursivetoken', 'dedicated-test-token', 'tiny_cursive');
+        set_config('python_server', 'https://api.example.test', 'tiny_cursive');
+        set_config("cursive-{$course->id}", 1, 'tiny_cursive');
+        $this->setUser($student);
+
+        $save = static function (string $key, string $text) use ($assign): void {
+            \cursive_json_func_data::write_local_to_json(
+                0,
+                $key,
+                ord($key),
+                'keyDown',
+                (int) $assign->cmid,
+                'assign',
+                '',
+                json_encode([['event' => 'keyDown', 'key' => $key, 'unixTimestamp' => 1700000000000]]),
+                $text
+            );
+        };
+        $save('a', 'a');
+        $fileid = (int) $DB->get_field('tiny_cursive_files', 'id', ['userid' => $student->id], MUST_EXIST);
+
+        $task = new class extends upload_student_json_cron {
+            /** @var array Text and number of events sent, per upload. */
+            public array $sent = [];
+            /** @var array Result to return, per upload. */
+            public array $outcomes = [];
+            /** @var ?\Closure Runs once, while the first upload is in progress. */
+            public ?\Closure $during = null;
+
+            /**
+             * Stands in for the request to the API.
+             *
+             * @param \stdClass $filerecord
+             * @param string $wstoken
+             * @param string $answer
+             * @return string
+             */
+            protected function upload_record(\stdClass $filerecord, string $wstoken, string $answer): string {
+                $this->sent[] = [$answer, count(json_decode($filerecord->content))];
+                if ($this->during) {
+                    ($this->during)();
+                    $this->during = null;
+                }
+                return array_shift($this->outcomes) ?? 'success';
+            }
+        };
+        $task->outcomes = [$outcome];
+        $task->during = static fn() => $save('b', 'ab');
+
+        ob_start();
+        $task->execute();
+        $this->assertSame(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+        $task->execute();
+        $this->assertGreaterThan(0, (int) $DB->get_field('tiny_cursive_files', 'uploaded', ['id' => $fileid]));
+        // Nothing changed since, so this run sends nothing.
+        $task->execute();
+        ob_end_clean();
+
+        $this->assertSame([['a', 1], ['ab', 2]], $task->sent);
+    }
+
+    /**
+     * Outcomes that mark a record as dealt with.
+     *
+     * @return array
+     */
+    public static function upload_outcome_provider(): array {
+        return [
+            'upload accepted' => ['success'],
+            'upload refused for good' => ['permanent_failure'],
+        ];
+    }
+
+    /**
      * Test cursive_json_service in db/services.php is limited to the two write-back callback functions.
      */
     public function test_cursive_json_service_least_privilege(): void {

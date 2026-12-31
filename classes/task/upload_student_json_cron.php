@@ -26,6 +26,7 @@
 namespace tiny_cursive\task;
 
 use core\task\scheduled_task;
+use tiny_cursive\helper;
 
 /**
  * Tiny cursive plugin upload file using cron to the api server.
@@ -89,13 +90,15 @@ class upload_student_json_cron extends scheduled_task {
 
         $table = 'tiny_cursive_files';
         $transientfailurecount = 0;
-        $successids = [];
-        $permanentfailureids = [];
+        $successcount = 0;
+        $permanentfailurecount = 0;
 
         $contentrecords = [];
         $modules = [];
         if (!empty($filerecords)) {
-            $contentrecords = $DB->get_records_list($table, 'id', array_keys($filerecords), '', 'id, content, original_content');
+            // The revision is read together with the content it belongs to.
+            $fields = 'id, content, original_content, revision';
+            $contentrecords = $DB->get_records_list($table, 'id', array_keys($filerecords), '', $fields);
             $cmids = array_values(array_unique(array_filter(array_column($filerecords, 'cmid'))));
             if ($cmids) {
                 $modules = $DB->get_records_list('course_modules', 'id', $cmids, '', 'id');
@@ -119,33 +122,36 @@ class upload_student_json_cron extends scheduled_task {
                 continue;
             }
 
-            $status = tiny_cursive_upload_multipart_record($filerecord, $filerecord->filename, $wstoken, $answer);
+            // Each record is marked straight after its own request, and only if nothing was saved to it
+            // since it was read. A newer save leaves it waiting, so the next run sends the full text.
+            $revision = (int) $contentrecords[$filerecord->id]->revision;
+            $status = $this->upload_record($filerecord, $wstoken, $answer);
             if ($status === 'success') {
-                $successids[] = $filerecord->id;
+                helper::mark_capture_uploaded((int) $filerecord->id, $revision, time());
+                $successcount++;
             } else if ($status === 'permanent_failure') {
-                $permanentfailureids[] = $filerecord->id;
+                helper::mark_capture_uploaded((int) $filerecord->id, $revision, (int) $filerecord->timemodified);
+                $permanentfailurecount++;
             } else {
                 $transientfailurecount++;
             }
         }
 
-        // Update upload state once per outcome instead of issuing a write query per row.
-        if ($successids) {
-            [$insql, $params] = $DB->get_in_or_equal($successids, SQL_PARAMS_NAMED);
-            $params['uploadtime'] = time();
-            $DB->execute("UPDATE {{$table}} SET uploaded = :uploadtime WHERE id {$insql}", $params);
-        }
-        if ($permanentfailureids) {
-            [$insql, $params] = $DB->get_in_or_equal($permanentfailureids, SQL_PARAMS_NAMED);
-            $DB->execute("UPDATE {{$table}} SET uploaded = timemodified WHERE id {$insql}", $params);
-        }
-
-        $successcount = count($successids);
-        $permanentfailurecount = count($permanentfailureids);
-
         mtrace(
             "[tiny_cursive] Upload cron summary - batch size: {$batchsize}, processed: " . count($filerecords) .
             ", success: {$successcount}, transient failures: {$transientfailurecount}, permanent failures: {$permanentfailurecount}"
         );
+    }
+
+    /**
+     * Send one capture to the API.
+     *
+     * @param \stdClass $filerecord Row with its content loaded.
+     * @param string $wstoken Web service token.
+     * @param string $answer Original submission text.
+     * @return string One of: success, transient_failure, permanent_failure
+     */
+    protected function upload_record(\stdClass $filerecord, string $wstoken, string $answer): string {
+        return tiny_cursive_upload_multipart_record($filerecord, $filerecord->filename, $wstoken, $answer);
     }
 }

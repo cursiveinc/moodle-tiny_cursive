@@ -1711,10 +1711,14 @@ class cursive_json_func_data extends external_api {
             foreach ($validatedevents as $value) {
                 $temparray[] = $value;
             }
-            $inp->content = self::json_encode_safe($temparray);
-            $inp->original_content = $params['originalText'];
-            $inp->uploaded = 0;
-            $DB->update_record($table, $inp);
+            // Only the changed columns: writing the whole row back could undo a newer revision.
+            $DB->update_record($table, (object) [
+                'id' => $inp->id,
+                'content' => self::json_encode_safe($temparray),
+                'original_content' => $params['originalText'],
+                'uploaded' => 0,
+            ]);
+            helper::queue_capture_upload((int) $inp->id);
             return 'true';
         } else {
             $dataobj = new stdClass();
@@ -2259,10 +2263,7 @@ class cursive_json_func_data extends external_api {
         }
 
         try {
-            $record = new stdClass();
-            $record->id = $params['file_id'];
-            $record->uploaded = 0;
-            $updated = $DB->update_record('tiny_cursive_files', $record);
+            $updated = helper::queue_capture_upload((int) $file->id);
             if ($updated) {
                 \tiny_cursive\event\payload_resubmitted::create_for_file(
                     $context,
