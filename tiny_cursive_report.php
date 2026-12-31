@@ -200,13 +200,10 @@ echo html_writer::start_div('cursive-card-body p-0');
 /** @var tiny_cursive_renderer $renderer */
 $renderer = $PAGE->get_renderer('tiny_cursive');
 
-// The PDF-only view still needs the capture count for its filter labels, so it asks for one row.
-$attemptspage  = $source === 'pdf' ? 0 : $page;
-$attemptslimit = $source === 'pdf' ? 1 : $limit;
-
-$users   = report_access::get_attempts_data($userid, [$courseid], $moduleid, $orderby, $attemptspage, $attemptslimit);
+// The renderer sorts captures and PDF uploads together before it cuts the page, so it needs every row.
+$users   = report_access::get_attempts_data($userid, [$courseid], $moduleid, $orderby, 0, 0);
 $uploads = report_access::get_report_uploads($courseid, $moduleid, $userid);
-echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads, $source);
+echo $renderer->timer_report($users, $courseid, $page, $limit, $url, $uploads, $source, $orderby);
 $chart = new \tiny_cursive\local\page\visualization($courseid, '', $moduleid, $userid);
 $chart->render($xaxis, $yaxis, $source);
 

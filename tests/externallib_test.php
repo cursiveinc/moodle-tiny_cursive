@@ -1135,6 +1135,55 @@ final class externallib_test extends advanced_testcase {
     }
 
     /**
+     * A question can be found by its slot, but only in the named user's own attempt at this quiz.
+     */
+    public function test_get_comment_link_by_slot(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+
+        $gen = $this->getDataGenerator();
+        $course = $gen->create_course();
+        $quizgen = $gen->get_plugin_generator('mod_quiz');
+        $quiz = $quizgen->create_instance(['course' => $course->id, 'sumgrades' => 2]);
+        $otherquiz = $quizgen->create_instance(['course' => $course->id, 'sumgrades' => 1]);
+        $questiongen = $gen->get_plugin_generator('core_question');
+        $category = $questiongen->create_question_category();
+        $questions = [];
+        foreach ([1, 2] as $slot) {
+            $questions[$slot] = $questiongen->create_question('essay', null, ['category' => $category->id]);
+            quiz_add_quiz_question($questions[$slot]->id, $quiz);
+        }
+        $student = $gen->create_and_enrol($course, 'student');
+        $other = $gen->create_and_enrol($course, 'student');
+        $teacher = $gen->create_and_enrol($course, 'editingteacher');
+        $this->setUser($student);
+        $attempt = $quizgen->create_attempt($quiz->id, $student->id);
+        $this->create_analytics_capture(
+            (int) $course->id,
+            (int) $quiz->cmid,
+            (int) $student->id,
+            'quiz',
+            (int) $attempt->id,
+            (int) $questions[2]->id,
+        );
+
+        $this->setUser($teacher);
+        $fetch = static fn(int $cmid, int $userid, int $slot): array => json_decode(
+            cursive_json_func_data::get_comment_link((int) $attempt->id, 'quiz', $cmid, 0, $userid, $slot),
+            true
+        )['data'];
+
+        $found = $fetch((int) $quiz->cmid, (int) $student->id, 2);
+        $this->assertNotEmpty($found['filename']);
+        $this->assertEquals($questions[2]->id, $found['questionid']);
+        // Nothing was captured in the first question, and the attempt is not another user's or quiz's.
+        $this->assertEmpty($fetch((int) $quiz->cmid, (int) $student->id, 1)['filename']);
+        $this->assertEmpty($fetch((int) $quiz->cmid, (int) $other->id, 2)['filename']);
+        $this->assertEmpty($fetch((int) $otherquiz->cmid, (int) $student->id, 2)['filename']);
+    }
+
+    /**
      * Test workshop analytics enforce ownership against the target user across shared cmid captures.
      */
     public function test_get_workshop_submission_ownership(): void {

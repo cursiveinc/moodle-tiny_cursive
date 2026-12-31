@@ -650,4 +650,40 @@ class helper {
 
         return [$curl, $apiend, $options];
     }
+
+    /**
+     * Mark a capture as needing upload, after its content was saved.
+     *
+     * Call this after the content is written, never before: an upload that starts in between then
+     * sends the new content and is repeated once, instead of sending the old content and being
+     * accepted as current. The revision is raised in the database so that no two saves share one.
+     *
+     * @param int $fileid Row id in tiny_cursive_files.
+     * @return bool
+     */
+    public static function queue_capture_upload(int $fileid): bool {
+        global $DB;
+        return $DB->execute(
+            'UPDATE {tiny_cursive_files} SET uploaded = 0, revision = revision + 1 WHERE id = :id',
+            ['id' => $fileid]
+        );
+    }
+
+    /**
+     * Record that a capture was dealt with, unless it was saved again since it was read.
+     *
+     * @param int $fileid Row id in tiny_cursive_files.
+     * @param int $revision Revision of the content that was sent.
+     * @param int $time Value for the uploaded column.
+     */
+    public static function mark_capture_uploaded(int $fileid, int $revision, int $time): void {
+        global $DB;
+        $DB->set_field_select(
+            'tiny_cursive_files',
+            'uploaded',
+            $time,
+            'id = :id AND revision = :revision',
+            ['id' => $fileid, 'revision' => $revision]
+        );
+    }
 }

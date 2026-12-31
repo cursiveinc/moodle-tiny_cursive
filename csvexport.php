@@ -57,6 +57,8 @@ $headers = [
     get_string('score', 'tiny_cursive'),
     get_string('copybehavior', 'tiny_cursive'),
     get_string('effort_ratio', 'tiny_cursive'),
+    get_string('module_name', 'tiny_cursive'),
+    get_string('report_source', 'tiny_cursive'),
 ];
 
 $exportcsv = new csv_export_writer('comma');

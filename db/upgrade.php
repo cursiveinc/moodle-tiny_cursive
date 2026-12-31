@@ -331,6 +331,18 @@ function xmldb_tiny_cursive_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026123000, 'tiny', 'cursive');
     }
 
+    if ($oldversion < 2026123100) {
+        // Raised by every save, so an upload can tell whether the content changed while it was being sent.
+        $table = new xmldb_table('tiny_cursive_files');
+        $field = new xmldb_field('revision', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'questionid');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // Cursive savepoint reached.
+        upgrade_plugin_savepoint(true, 2026123100, 'tiny', 'cursive');
+    }
+
     post_upgrade_task::queue();
 
     return true;

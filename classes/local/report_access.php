@@ -455,6 +455,56 @@ class report_access {
     }
 
     /**
+     * Put keystroke captures and PDF uploads into one sorted list.
+     *
+     * @param stdClass[] $captures Rows from get_attempts_data().
+     * @param stdClass[] $uploads Rows from get_report_uploads().
+     * @param string $orderby Sort column (id, name, email, date). Ties are ordered by date.
+     * @return stdClass[] List of objects with isupload (bool) and record (the original row).
+     */
+    public static function sort_report_entries(array $captures, array $uploads, string $orderby = 'id'): array {
+        $entries = [];
+        foreach ($captures as $capture) {
+            $entries[] = (object) [
+                'isupload' => false,
+                'record' => $capture,
+                'userid' => (int) $capture->usrid,
+                'time' => (int) $capture->timemodified,
+                'text' => $orderby === 'email' ? $capture->email : "{$capture->firstname} {$capture->lastname}",
+            ];
+        }
+        foreach ($uploads as $upload) {
+            $user = $upload->user;
+            $entries[] = (object) [
+                'isupload' => true,
+                'record' => $upload,
+                'userid' => (int) $upload->userid,
+                'time' => (int) $upload->latest,
+                'text' => $orderby === 'email' ? $user->email : "{$user->firstname} {$user->lastname}",
+            ];
+        }
+
+        // Names and emails follow the reader's language, whatever the database collation is.
+        $ranks = [];
+        if ($orderby === 'name' || $orderby === 'email') {
+            $texts = array_values(array_unique(array_column($entries, 'text')));
+            \core_collator::asort($texts);
+            $ranks = array_flip(array_values($texts));
+        }
+
+        usort($entries, static function (stdClass $a, stdClass $b) use ($orderby, $ranks): int {
+            $first = match ($orderby) {
+                'name', 'email' => $ranks[$a->text] <=> $ranks[$b->text],
+                'date' => 0,
+                default => $a->userid <=> $b->userid,
+            };
+            return $first ?: ($a->time <=> $b->time);
+        });
+
+        return $entries;
+    }
+
+    /**
      * Compute aggregate time and word count summary for a user across accessible records.
      *
      * @param int $userid Target user ID.
@@ -559,6 +609,7 @@ class report_access {
         $sql .= " GROUP BY uf.id, u.id, uf.cmid, u.email, uf.courseid";
         $records = $DB->get_records_sql($sql, $params);
 
+        $cms = get_fast_modinfo($courseid)->get_cms();
         $rows = [];
         $cache = [];
         foreach ($records as $res) {
@@ -580,6 +631,81 @@ class report_access {
                 $res->score,
                 $res->copybehavior,
                 $res->effort,
+                isset($cms[$res->cmid]) ? $cms[$res->cmid]->get_formatted_name() : '',
+                get_string('report_source_capture', 'tiny_cursive'),
+            ];
+        }
+
+        return array_merge($rows, self::get_csv_upload_rows($courseid, $moduleid, $userid, $params['adminid'], $cache));
+    }
+
+    /**
+     * CSV rows for PDF uploads, one per uploaded file, in the same columns as captured writing.
+     *
+     * A PDF reports fewer measurements than Moodle's own capture. What it does not report is left
+     * empty rather than 0, so it does not pull down averages worked out from the file.
+     *
+     * @param int $courseid Course ID.
+     * @param int $moduleid Optional course module ID (0 for every activity).
+     * @param int $userid Optional student ID (0 for every student).
+     * @param int $adminid User left out of the export, as for captured writing.
+     * @param array $cache Access cache shared with the captured rows.
+     * @return array<int, array>
+     */
+    private static function get_csv_upload_rows(
+        int $courseid,
+        int $moduleid,
+        int $userid,
+        int $adminid,
+        array &$cache
+    ): array {
+        global $DB;
+
+        $params = ['courseid' => $courseid, 'adminid' => $adminid];
+        $where = 'a.courseid = :courseid AND a.userid <> :adminid';
+        if ($moduleid > 0) {
+            $where .= ' AND a.cmid = :cmid';
+            $params['cmid'] = $moduleid;
+        }
+        if ($userid > 0) {
+            $where .= ' AND a.userid = :userid';
+            $params['userid'] = $userid;
+        }
+        $sql = "SELECT a.*, u.firstname, u.lastname, u.email
+                  FROM {tiny_cursive_attestation} a
+                  JOIN {user} u ON u.id = a.userid
+                  JOIN {course_modules} cm ON cm.id = a.cmid AND cm.course = a.courseid AND cm.deletioninprogress = 0
+                 WHERE {$where}
+              ORDER BY a.userid ASC, a.cmid ASC, a.id ASC";
+
+        $cms = get_fast_modinfo($courseid)->get_cms();
+        $rows = [];
+        foreach ($DB->get_records_sql($sql, $params) as $record) {
+            if (!self::can_view_attempt_record($courseid, (int) $record->cmid, (int) $record->userid, $cache)) {
+                continue;
+            }
+            $upload = manager::to_external($record);
+            $score = '';
+            if ($upload['hasmetrics']) {
+                $score = $upload['signaturevalid'] && $upload['authorshipverified'] ? '1.00' : '0.00';
+            }
+            $rows[] = [
+                $record->firstname . ' ' . $record->lastname,
+                $record->email,
+                $courseid,
+                $upload['activetypingseconds'] ?? '',
+                '',
+                '',
+                '',
+                '',
+                $upload['totalwords'] ?? '',
+                $upload['wpm'] !== null ? sprintf('%.2f', $upload['wpm']) : '',
+                '',
+                $score,
+                '',
+                $upload['effortpercent'] !== null ? sprintf('%.2f', $upload['effortpercent'] / 100) : '',
+                isset($cms[$record->cmid]) ? $cms[$record->cmid]->get_formatted_name() : '',
+                get_string('report_source_pdf', 'tiny_cursive') . ' - ' . $upload['statustext'],
             ];
         }
 
