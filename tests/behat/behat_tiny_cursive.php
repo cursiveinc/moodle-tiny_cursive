@@ -325,4 +325,101 @@ JS;
         }
         return reset($files);
     }
+
+    /**
+     * Make every Cursive save on this page slow, and optionally make the first one fail.
+     *
+     * @Given /^Cursive saves take (?P<seconds>\d+) seconds(?P<fail> and the first one fails)?$/
+     * @param string $seconds
+     * @param string $fail
+     */
+    public function cursive_saves_take_seconds(string $seconds, string $fail = ''): void {
+        $delay = (int) $seconds * 1000;
+        $failures = $fail === '' ? 0 : 1;
+        $this->execute_script(<<<JS
+            (function() {
+                const send = XMLHttpRequest.prototype.send;
+                let failures = {$failures};
+                window.cursiveSaves = {active: 0, failed: 0, overlapped: false};
+                XMLHttpRequest.prototype.send = function(body) {
+                    if (typeof body !== 'string' || !body.includes('tiny_cursive_write_local_to_json')) {
+                        return send.call(this, body);
+                    }
+                    const saves = window.cursiveSaves;
+                    saves.overlapped = saves.overlapped || saves.active > 0;
+                    saves.active++;
+                    this.addEventListener('loadend', () => saves.active--);
+                    if (failures > 0) {
+                        failures--;
+                        this.addEventListener('loadend', () => saves.failed++);
+                        body = body.replace('"json_data":"', '"json_data":"broken');
+                    }
+                    setTimeout(() => send.call(this, body), {$delay});
+                };
+            })();
+        JS);
+    }
+
+    /**
+     * Type into the first editor on the page, and go on typing once a save is in progress.
+     *
+     * This is one step because Behat waits for running requests to finish between steps.
+     *
+     * @When I type :first in the Cursive editor and :second while it is saving
+     * @param string $first
+     * @param string $second
+     */
+    public function i_type_while_it_is_saving(string $first, string $second): void {
+        $driver = $this->getSession()->getDriver();
+        $wait = function (string $script): void {
+            $deadline = microtime(true) + 60;
+            while (!$this->evaluate_script("return !!({$script});")) {
+                if (microtime(true) > $deadline) {
+                    throw new \Behat\Mink\Exception\ExpectationException("Timed out: {$script}", $this->getSession());
+                }
+                usleep(50000);
+            }
+        };
+        $type = function (string $text) use ($driver): void {
+            $frame = $this->evaluate_script("return document.querySelector('.tox-edit-area iframe').id;");
+            $driver->switchToIFrame($frame);
+            behat_base::type_keys($this->getSession(), str_split($text));
+            $driver->switchToIFrame(null);
+        };
+
+        // Capture is set up by a request of its own; the indicator shows that it has finished.
+        $wait("document.querySelector('.tiny_cursive_savingState')");
+        $this->execute_script("window.tinymce.get()[0].focus();");
+        $type($first);
+        $wait('window.cursiveSaves.active');
+        $type($second);
+        if (!$this->evaluate_script('return window.cursiveSaves.active > 0;')) {
+            throw new \Behat\Mink\Exception\ExpectationException('The save ended too early.', $this->getSession());
+        }
+    }
+
+    /**
+     * Check that the key presses stored for a user are exactly the ones typed, in order.
+     *
+     * @Then Cursive should have recorded :text once for :username
+     * @param string $text
+     * @param string $username
+     */
+    public function cursive_should_have_recorded(string $text, string $username): void {
+        global $DB;
+
+        $userid = $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $keys = '';
+        foreach ($DB->get_records('tiny_cursive_files', ['userid' => $userid], 'id') as $file) {
+            foreach (json_decode($file->content) as $entry) {
+                $keys .= $entry->event === 'keyDown' && strlen($entry->key) === 1 ? $entry->key : '';
+            }
+        }
+        if ($keys !== $text) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                "Expected key presses for '{$text}', but '{$keys}' is stored.",
+                $this->getSession()
+            );
+        }
+    }
 }

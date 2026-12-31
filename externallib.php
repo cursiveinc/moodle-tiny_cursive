@@ -1650,6 +1650,8 @@ class cursive_json_func_data extends external_api {
             throw new invalid_parameter_exception('Invalid module name for course module.');
         }
 
+        \tiny_cursive\notice::require_acknowledgement((int) $USER->id);
+
         if (
             $params['resourceId'] == 0 && $params['modulename'] !== 'forum' && $params['modulename'] !== 'oublog' &&
             $params['modulename'] !== 'pdfannotator' && $params['modulename'] !== 'diary'

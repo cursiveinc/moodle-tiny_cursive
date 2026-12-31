@@ -160,12 +160,20 @@ class notice {
      * Mirrors the conditions under which the editor plugin registers capture: a supported
      * page, Cursive enabled for the course and the module not switched off.
      *
+     * An editor loaded by AJAX (PDF Annotator's, for example) is rendered by a request that has
+     * its own page, so there the activity decides. The editor plugin still checks the real page.
+     *
+     * @param bool $ajax Whether this is an AJAX request.
      * @return bool
      */
-    public static function capture_possible_on_current_page(): bool {
+    public static function capture_possible_on_current_page(bool $ajax = AJAX_SCRIPT): bool {
         global $CFG, $PAGE;
 
-        if (!in_array($PAGE->bodyid, constants::EDITOR_PAGES, true)) {
+        if ($ajax) {
+            if (!$PAGE->cm || !in_array($PAGE->cm->modname, constants::NAMES, true)) {
+                return false;
+            }
+        } else if (!in_array($PAGE->bodyid, constants::EDITOR_PAGES, true)) {
             return false;
         }
 
@@ -196,6 +204,20 @@ class notice {
             return false;
         }
         return !self::has_acknowledged((int) $USER->id);
+    }
+
+    /**
+     * Refuse to store captured writing for a user who has not acknowledged the notice.
+     *
+     * The editor does not capture before then; this holds if that check is ever missed.
+     *
+     * @param int $userid
+     * @throws moodle_exception When an acknowledgement is required and missing.
+     */
+    public static function require_acknowledgement(int $userid): void {
+        if (self::is_enabled() && !self::has_acknowledged($userid)) {
+            throw new moodle_exception('notice_required', 'tiny_cursive');
+        }
     }
 
     /**

@@ -300,6 +300,7 @@ $string['notice_report_wording'] = 'Wording';
 $string['notice_report_wording_current'] = 'This wording matches the current release for this language.';
 $string['notice_report_wording_heading'] = 'Notice wording';
 $string['notice_report_wording_superseded'] = 'This wording no longer matches the current release for this language. Users who acknowledged it are not re-prompted.';
+$string['notice_required'] = 'You need to acknowledge the notice about data collection before Cursive can record your writing. Reload the page to see it.';
 $string['notice_retentionperiod'] = 'Acknowledgement retention period';
 $string['notice_retentionperiod_default'] = 'Default: keep indefinitely';
 $string['notice_retentionperiod_desc'] = 'How long acknowledgement records are kept. 0 keeps them indefinitely, which is recommended: they are your evidence that users were informed, and erasure requests never remove them. Otherwise a daily task permanently deletes older records and their unreferenced wording snapshots.';

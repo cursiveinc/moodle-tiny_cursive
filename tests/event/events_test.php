@@ -51,6 +51,8 @@ final class events_test extends advanced_testcase {
         global $CFG;
         parent::setUp();
         $this->resetAfterTest(true);
+        // Capture without the consent notice; the notice has tests of its own.
+        set_config('notice_enabled', 0, 'tiny_cursive');
         require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
         require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/locallib.php');
     }

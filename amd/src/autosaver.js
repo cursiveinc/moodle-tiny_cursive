@@ -27,6 +27,7 @@ import {save, cancel, hidden} from 'core/modal_events';
 import $ from 'jquery';
 import {iconUrl, iconGrayUrl, tooltipCss, stringCacheKey} from 'tiny_cursive/common';
 import Autosave from 'tiny_cursive/cursive_autosave';
+import * as CaptureBuffer from 'tiny_cursive/capture_buffer';
 import DocumentView from 'tiny_cursive/document_view';
 import {call as getUser} from "core/ajax";
 
@@ -77,21 +78,18 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
                 localStorage.setItem('isEditing', '1');
             }
             if (e.target.id === 'commentSubmit') {
-                syncData();
+                syncData(true);
             }
         });
     }
 
-    const postOne = async(methodname, args, filename = "") => {
+    const postOne = async(methodname, args) => {
         try {
             const response = await call([{
                 methodname,
                 args,
             }])[0];
             if (response) {
-                if (filename) {
-                    localStorage.removeItem(filename);
-                }
                 setTimeout(() => {
                     Autosave.updateSavingState('saved', editorid);
                 }, 1000);
@@ -117,7 +115,7 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
         e.preventDefault();
         if (filename) {
             // eslint-disable-next-line
-            syncData().then(() => {
+            syncData(true).then(() => {
                 assignSubmit.off('click').click();
             });
         } else {
@@ -133,7 +131,7 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
         e.preventDefault();
         if (filename) {
             // eslint-disable-next-line
-            syncData().then(() => {
+            syncData(true).then(() => {
                 diarySaveContinue.off('click').click();
             });
         } else {
@@ -151,7 +149,7 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
     quizSubmit.on('click', function(e) {
         e.preventDefault();
         if (filename) {
-            quizPendingSyncs.push(syncData().catch((error) => window.console.error(error)));
+            quizPendingSyncs.push(syncData(true).catch((error) => window.console.error(error)));
         }
         localStorage.removeItem('lastCopyCutContent');
         if (quizNavigationQueued) {
@@ -306,42 +304,21 @@ export const register = (editor, interval, userId, hasApiKey, MODULES, Rubrics,
             return;
         }
 
-        if (localStorage.getItem(filename)) {
-            let data = JSON.parse(localStorage.getItem(filename));
-            data.push({
-                resourceId: resourceId,
-                key: editor.key,
-                keyCode: editor.keyCode,
-                event: event,
-                courseId: courseid,
-                unixTimestamp: Date.now(),
-                clientId: host,
-                personId: userid,
-                position: ed.caretPosition,
-                rePosition: ed.rePosition,
-                pastedContent: editor.pastedContent,
-                aiContent: editor.aiContent,
-                userAgent: M.userAgent
-            });
-            localStorage.setItem(filename, JSON.stringify(data));
-        } else {
-            let data = [{
-                resourceId: resourceId,
-                key: editor.key,
-                keyCode: editor.keyCode,
-                event: event,
-                courseId: courseid,
-                unixTimestamp: Date.now(),
-                clientId: host,
-                personId: userid,
-                position: ed.caretPosition,
-                rePosition: ed.rePosition,
-                pastedContent: editor.pastedContent,
-                aiContent: editor.aiContent,
-                userAgent: M.userAgent
-            }];
-            localStorage.setItem(filename, JSON.stringify(data));
-        }
+        CaptureBuffer.append(filename, {
+            resourceId: resourceId,
+            key: editor.key,
+            keyCode: editor.keyCode,
+            event: event,
+            courseId: courseid,
+            unixTimestamp: Date.now(),
+            clientId: host,
+            personId: userid,
+            position: ed.caretPosition,
+            rePosition: ed.rePosition,
+            pastedContent: editor.pastedContent,
+            aiContent: editor.aiContent,
+            userAgent: M.userAgent
+        });
     };
 
     editor.on('keyUp', (editor) => {
@@ -758,44 +735,46 @@ function sentMobileInput(key) {
 
 
     /**
-     * Synchronizes data from localStorage to server
-     * @async
-     * @function SyncData
-     * @description Retrieves stored keypress data from localStorage and sends it to server
-     * @returns {Promise} Returns response from server if data exists and is successfully sent
-     * @throws {Error} Logs error to console if data submission fails
+     * Send captured events to the server.
+     *
+     * @param {string} data JSON-encoded events.
+     * @returns {Promise} Rejects when the events were not saved.
      */
-    async function syncData() {
-        checkIsPdfAnnotator();
-        let data = localStorage.getItem(filename);
+    const sendEvents = (data) => {
+        let originalText = editor.getContent({format: 'text'});
+        if (!originalText) {
+            originalText = getRawText(editor);
+        }
+        Autosave.updateSavingState('saving', editorid);
+        return postOne('tiny_cursive_write_local_to_json', {
+            key: ed.key,
+            event: event,
+            keyCode: ed.keyCode,
+            resourceId: resourceId,
+            cmid: cmid,
+            modulename: modulename,
+            editorid: editorid,
+            "json_data": data,
+            originalText: originalText
+        });
+    };
 
-        if (!data || data.length === 0 || !navigator.onLine) {
-            if (!navigator.onLine) {
-                Autosave.updateSavingState('offline', editorid);
-            }
+    /**
+     * Save the captured events to the server.
+     *
+     * @param {boolean} untilEmpty Also save what is typed meanwhile, because the page is about to be left.
+     * @returns {Promise} Resolves when done, whether or not the save succeeded.
+     */
+    async function syncData(untilEmpty = false) {
+        checkIsPdfAnnotator();
+        if (!navigator.onLine) {
+            Autosave.updateSavingState('offline', editorid);
             return;
+        }
+        if (untilEmpty) {
+            await CaptureBuffer.flush(filename, sendEvents);
         } else {
-            let originalText = editor.getContent({format: 'text'});
-            if (!originalText) {
-                originalText = getRawText(editor);
-            }
-            try {
-                Autosave.updateSavingState('saving', editorid);
-                // eslint-disable-next-line
-                return await postOne('tiny_cursive_write_local_to_json', {
-                    key: ed.key,
-                    event: event,
-                    keyCode: ed.keyCode,
-                    resourceId: resourceId,
-                    cmid: cmid,
-                    modulename: modulename,
-                    editorid: editorid,
-                    "json_data": data,
-                    originalText: originalText
-                }, filename);
-            } catch (error) {
-                window.console.error('Error submitting data:', error);
-            }
+            await CaptureBuffer.save(filename, sendEvents);
         }
     }
 
@@ -1203,5 +1182,5 @@ function sentMobileInput(key) {
         syncData();
     });
 
-    setInterval(syncData, syncInterval);
+    setInterval(() => syncData(), syncInterval);
 };

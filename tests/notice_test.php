@@ -113,6 +113,75 @@ final class notice_test extends \advanced_testcase {
     }
 
     /**
+     * An editor loaded by AJAX is judged by its activity, because the request has its own page.
+     */
+    public function test_ajax_editor_is_gated_by_activity(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+
+        $course = $this->setup_capture_page();
+        $PAGE->set_pagetype('site-index');
+        $this->assertFalse(notice::capture_possible_on_current_page(false));
+        $this->assertTrue(notice::capture_possible_on_current_page(true));
+
+        // Cursive switched off for the activity, then for the course.
+        set_config("CUR{$course->id}{$PAGE->cm->id}", 0, 'tiny_cursive');
+        $this->assertFalse(notice::capture_possible_on_current_page(true));
+        unset_config("CUR{$course->id}{$PAGE->cm->id}", 'tiny_cursive');
+        set_config("cursive-{$course->id}", 0, 'tiny_cursive');
+        $this->assertFalse(notice::capture_possible_on_current_page(true));
+        set_config("cursive-{$course->id}", 1, 'tiny_cursive');
+
+        // An activity type Cursive does not support, and no activity at all.
+        $pagemodule = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
+        $PAGE = new \moodle_page();
+        $PAGE->set_cm(get_coursemodule_from_id('page', $pagemodule->cmid));
+        $this->assertFalse(notice::capture_possible_on_current_page(true));
+        $PAGE = new \moodle_page();
+        $PAGE->set_course($course);
+        $this->assertFalse(notice::capture_possible_on_current_page(true));
+    }
+
+    /**
+     * Captured writing is refused until the notice is acknowledged.
+     */
+    public function test_capture_is_refused_without_acknowledgement(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/editor/tiny/plugins/cursive/externallib.php');
+        $this->resetAfterTest();
+
+        $course = $this->setup_capture_page();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $cmid = (int) $DB->get_field('course_modules', 'id', ['course' => $course->id], MUST_EXIST);
+        $this->setUser($student);
+        set_config('notice_enabled', 1, 'tiny_cursive');
+
+        $save = static fn() => \cursive_json_func_data::write_local_to_json(
+            0,
+            'a',
+            65,
+            'keyDown',
+            $cmid,
+            'assign',
+            '',
+            json_encode([['event' => 'keyDown', 'key' => 'a', 'unixTimestamp' => 1700000000000]]),
+            'a'
+        );
+
+        try {
+            $save();
+            $this->fail('Expected the capture to be refused.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('notice_required', $e->errorcode);
+        }
+        $this->assertFalse($DB->record_exists('tiny_cursive_files', ['userid' => $student->id]));
+
+        notice::record_acknowledgement((int) $student->id);
+        $save();
+        $this->assertTrue($DB->record_exists('tiny_cursive_files', ['userid' => $student->id]));
+    }
+
+    /**
      * An acknowledged user is resolved from the preference without touching the database.
      */
     public function test_has_acknowledged_uses_preference_cache(): void {

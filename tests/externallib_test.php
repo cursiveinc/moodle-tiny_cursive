@@ -39,6 +39,8 @@ final class externallib_test extends advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest(true);
+        // Capture without the consent notice; the notice has tests of its own.
+        set_config('notice_enabled', 0, 'tiny_cursive');
     }
 
     /**

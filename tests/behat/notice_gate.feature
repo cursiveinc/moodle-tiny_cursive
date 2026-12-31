@@ -78,3 +78,20 @@ Feature: Data transparency notice gate
     Then I should not see "Notice about data collection"
     And "I consent" "button" should not exist
     And ".tox-tinymce" "css_element" should not exist
+
+  Scenario: The grader's feedback editor, loaded by AJAX and not captured, is not gated
+    Given the following "users" exist:
+      | username | firstname | lastname | email                |
+      | teacher1 | Teacher   | One      | teacher1@example.com |
+    And the following "course enrolments" exist:
+      | user     | course | role           |
+      | teacher1 | C1     | editingteacher |
+    And the following "activities" exist:
+      | activity | course | name          | assignfeedback_comments_enabled |
+      | assign   | C1     | Graded assign | 1                               |
+    And the following config values are set as admin:
+      | notice_enabled | 1 | tiny_cursive |
+    When I am on the "Graded assign" "assign activity" page logged in as teacher1
+    And I go to "Student One" "Graded assign" activity advanced grading page
+    Then ".tox-tinymce" "css_element" should be visible
+    And I should not see "Notice about data collection"
