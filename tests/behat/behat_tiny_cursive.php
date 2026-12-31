@@ -381,7 +381,14 @@ JS;
             }
         };
         $type = function (string $text) use ($driver): void {
-            $frame = $this->evaluate_script("return document.querySelector('.tox-edit-area iframe').id;");
+            // The TinyMCE in older Moodle versions does not name its iframe, and the driver finds it by name.
+            $frame = $this->evaluate_script(<<<JS
+                return (() => {
+                    const iframe = document.querySelector('.tox-edit-area iframe');
+                    iframe.name = iframe.name || iframe.id;
+                    return iframe.name;
+                })();
+            JS);
             $driver->switchToIFrame($frame);
             behat_base::type_keys($this->getSession(), str_split($text));
             $driver->switchToIFrame(null);
