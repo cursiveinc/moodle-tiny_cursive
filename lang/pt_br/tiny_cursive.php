@@ -301,6 +301,7 @@ $string['notice_report_wording'] = 'Texto';
 $string['notice_report_wording_current'] = 'Este texto corresponde à versão atual para este idioma.';
 $string['notice_report_wording_heading'] = 'Texto do aviso';
 $string['notice_report_wording_superseded'] = 'Este texto já não corresponde à versão atual para este idioma. Os usuários que o aceitaram não voltam a ser solicitados.';
+$string['notice_required'] = 'Você precisa aceitar o aviso sobre a coleta de dados para que o Cursive possa registrar sua escrita. Recarregue a página para vê-lo.';
 $string['notice_retentionperiod'] = 'Período de retenção das aceitações';
 $string['notice_retentionperiod_default'] = 'Padrão: manter indefinidamente';
 $string['notice_retentionperiod_desc'] = 'Durante quanto tempo os registros de aceitação são mantidos. 0 os mantém indefinidamente, o que é recomendado: são a sua prova de que os usuários foram informados, e os pedidos de apagamento nunca os removem. Caso contrário, uma tarefa diária elimina permanentemente os registros mais antigos e os textos a que nenhum registro faz referência.';

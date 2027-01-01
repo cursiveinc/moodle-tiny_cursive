@@ -28,9 +28,6 @@ defined('MOODLE_INTERNAL') || die;
 require_once(__DIR__ . '/locallib.php');
 global $CFG, $PAGE, $OUTPUT;
 
-$PAGE->requires->js_call_amd('tiny_cursive/token_approve', 'init', [1]);
-$PAGE->requires->js_call_amd('tiny_cursive/settings_collapse', 'init');
-
 $ADMIN->add('editortiny', new admin_category('tiny_cursive', new lang_string('pluginname', 'tiny_cursive')));
 
 $noticereporturl = new moodle_url('/lib/editor/tiny/plugins/cursive/notice_report.php');
@@ -44,6 +41,10 @@ if (!during_initial_install()) {
 }
 
 if ($ADMIN->fulltree) {
+    // This file is read on every admin page; only pages that show settings need the scripts.
+    $PAGE->requires->js_call_amd('tiny_cursive/token_approve', 'init', [1]);
+    $PAGE->requires->js_call_amd('tiny_cursive/settings_collapse', 'init');
+
     $information = html_writer::tag(
         'p',
         get_string('pluginname_desc_new', 'tiny_cursive') . ' ' .

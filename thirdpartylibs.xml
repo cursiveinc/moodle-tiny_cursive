@@ -12,5 +12,6 @@
         <repository>
             https://github.com/eKoopmans/html2pdf.js
         </repository>
+        <customised/>
     </library>
 </libraries>

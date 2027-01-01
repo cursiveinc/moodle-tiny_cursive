@@ -45,10 +45,6 @@ const page = [
  * @param {TinyMCE} editor
  */
 const startCapture = (editor) => {
-    if (!page.includes(document.body.id)) {
-        return;
-    }
-
     getConfig.call([{
         methodname: "tiny_cursive_get_config",
         args: {courseid: M.cfg.courseId, cmid: M.cfg.contextInstanceId}
@@ -81,6 +77,12 @@ const startCapture = (editor) => {
  */
 const setupEditor = (editor) => {
     NoticeGate.register(editor);
+
+    // An editor loaded by AJAX is flagged from its activity alone, because the server cannot see
+    // which page it is for. Only a page that captures needs the notice.
+    if (!page.includes(document.body.id)) {
+        return;
+    }
 
     if (!NoticeGate.isRequired(editor)) {
         startCapture(editor);

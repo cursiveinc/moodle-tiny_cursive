@@ -301,6 +301,7 @@ $string['notice_report_wording'] = 'Texto';
 $string['notice_report_wording_current'] = 'Este texto coincide con la versión actual para este idioma.';
 $string['notice_report_wording_heading'] = 'Texto del aviso';
 $string['notice_report_wording_superseded'] = 'Este texto ya no coincide con la versión actual para este idioma. A los usuarios que lo reconocieron no se les vuelve a solicitar.';
+$string['notice_required'] = 'Debe reconocer el aviso sobre la recopilación de datos para que Cursive pueda registrar su escritura. Vuelva a cargar la página para verlo.';
 $string['notice_retentionperiod'] = 'Periodo de conservación de los reconocimientos';
 $string['notice_retentionperiod_default'] = 'Por defecto: conservar indefinidamente';
 $string['notice_retentionperiod_desc'] = 'Cuánto tiempo se conservan los registros de reconocimiento. 0 los conserva indefinidamente, lo cual se recomienda: son su prueba de que los usuarios fueron informados, y las solicitudes de supresión nunca los eliminan. De lo contrario, una tarea diaria elimina de forma permanente los registros más antiguos y los textos a los que ya no hace referencia ningún registro.';

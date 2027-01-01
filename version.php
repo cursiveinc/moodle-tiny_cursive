@@ -28,6 +28,6 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'tiny_cursive';
 $plugin->release   = '3.2.0';
-$plugin->version   = 2026123100;
+$plugin->version   = 2026123101;
 $plugin->requires  = 2024042200;
 $plugin->maturity  = MATURITY_STABLE;

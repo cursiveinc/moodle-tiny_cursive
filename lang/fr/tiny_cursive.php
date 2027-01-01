@@ -300,6 +300,7 @@ $string['notice_report_wording'] = 'Texte';
 $string['notice_report_wording_current'] = 'Ce texte correspond à la version actuelle pour cette langue.';
 $string['notice_report_wording_heading'] = 'Texte de l\'avis';
 $string['notice_report_wording_superseded'] = 'Ce texte ne correspond plus à la version actuelle pour cette langue. Les utilisateurs qui l\'ont accepté ne sont pas sollicités à nouveau.';
+$string['notice_required'] = 'Vous devez accepter l\'avis sur la collecte de données avant que Cursive puisse enregistrer votre écriture. Rechargez la page pour l\'afficher.';
 $string['notice_retentionperiod'] = 'Durée de conservation des acceptations';
 $string['notice_retentionperiod_default'] = 'Par défaut : conservation illimitée';
 $string['notice_retentionperiod_desc'] = 'Durée de conservation des acceptations. 0 les conserve indéfiniment, ce qui est recommandé : elles constituent votre preuve que les utilisateurs ont été informés, et les demandes d\'effacement ne les suppriment jamais. Sinon, une tâche quotidienne supprime définitivement les enregistrements plus anciens ainsi que les textes auxquels plus aucun enregistrement ne fait référence.';
